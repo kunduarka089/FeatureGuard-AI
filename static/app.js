@@ -73,7 +73,7 @@ async function loadFlags(){
   if(!data.flags.length){target.textContent='No feature states were returned for this environment.';return}
   target.innerHTML='<table><thead><tr><th>Flag</th><th>State</th><th>Action</th></tr></thead><tbody>'+
    data.flags.map(f=>'<tr><td>'+escapeHtml(f.name)+'</td><td>'+(f.enabled?'ON':'OFF')+'</td><td>'+
-   (f.enabled && f.name==='new_checkout'?'<button onclick="requestRollback(\'new_checkout\')">Prepare rollback</button>':'—')+
+   (f.enabled && f.name==='new_checkout'?'<button onclick="requestRollback(\'new_checkout\')">Prepare rollback to v1.0</button>':'—')+
    '</td></tr>').join('')+'</tbody></table>';
  }catch(err){target.textContent='Flagsmith unavailable: '+err.message}
 }
@@ -87,8 +87,8 @@ async function requestRollback(featureName){
   const data=await res.json();
   if(!res.ok) throw new Error(data.error||'Could not prepare rollback.');
   pendingApprovalId=data.approval_id;
-  status.textContent='Review: '+data.feature_name+' will be switched OFF. Reason: '+data.reason+' Nothing has changed yet.';
-  area.innerHTML='<button class="primary" onclick="approveRollback()">Approve and switch OFF</button> <button onclick="cancelRollback()">Cancel</button>';
+  status.textContent='Review: '+data.feature_name+' will restore checkout v1.0. Reason: '+data.reason+' Nothing has changed yet.';
+  area.innerHTML='<button class="primary" onclick="approveRollback()">Approve rollback to v1.0</button> <button onclick="cancelRollback()">Cancel</button>';
  }catch(err){status.textContent='Rollback request failed: '+err.message}
 }
 
@@ -102,7 +102,7 @@ async function approveRollback(){
   const res=await fetch('/api/rollback/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approval_id:id})});
   const data=await res.json();
   if(!res.ok) throw new Error(data.error||'Rollback failed.');
-  status.textContent=data.message;loadFlags();
+  status.textContent=data.message;loadFlags();scanAnomalies();loadData();
  }catch(err){status.textContent='Rollback failed: '+err.message}
 }
 async function deployCheckoutV2(){
