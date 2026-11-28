@@ -146,7 +146,10 @@ def monitor_anomalies():
     features = event_summary()
     insufficient = []
     for item in features:
-        if item["feature_name"] == "checkout":
+        if item["feature_name"] == "checkout" or (
+            item["feature_name"] == "new_checkout" and (v1["events"] or v2["events"])
+        ):
+            # Ignore legacy pre-versioning checkout events once version-aware data exists.
             continue
         if int(item["events"]) < min_events:
             insufficient.append({
@@ -301,6 +304,19 @@ def approve_rollback():
     except FlagsmithError as exc:
         return jsonify({"error": str(exc), "changed": False}), 502
 
+    if feature_name == "new_checkout":
+        save_event(
+            event_name="rollback_approved",
+            feature_name="featureguard",
+            success=True,
+            value=1,
+            metadata={
+                "action": "flagsmith_feature_version_rollback",
+                "flag": feature_name,
+                "restored_checkout_version": "v1.0",
+                "reason": pending["reason"],
+            },
+        )
     message = (
         "Rollback complete. Checkout is now using the known-good v1.0 configuration; Flagsmith confirmed the change."
         if feature_name == "new_checkout"
