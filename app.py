@@ -106,13 +106,14 @@ def get_events():
 
 @app.get("/api/summary")
 def summary():
-    return jsonify(event_summary())
+    # new_checkout is the selector flag, not an application feature event.
+    return jsonify([item for item in event_summary() if item["feature_name"] != "new_checkout"])
 
 
 @app.post("/api/ai/analyse")
 def ai_analyse():
     return jsonify(analyse_events({
-        "feature_metrics": event_summary(),
+        "feature_metrics": [item for item in event_summary() if item["feature_name"] != "new_checkout"],
         "checkout_regression": _checkout_regression(),
     }))
 
@@ -146,10 +147,8 @@ def monitor_anomalies():
     features = event_summary()
     insufficient = []
     for item in features:
-        if item["feature_name"] == "checkout" or (
-            item["feature_name"] == "new_checkout" and (v1["events"] or v2["events"])
-        ):
-            # Ignore legacy pre-versioning checkout events once version-aware data exists.
+        if item["feature_name"] in {"checkout", "new_checkout"}:
+            # checkout is analysed by release version; new_checkout is only its selector flag.
             continue
         if int(item["events"]) < min_events:
             insufficient.append({
