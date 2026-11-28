@@ -240,3 +240,83 @@ def demo_generate_traffic():
         "simulated": True,
         "message": f"Recorded 10 clearly labelled demo checkout attempts for {version}."
     }), 201
+
+
+@app.get("/api/flagsmith/flags")
+def flagsmith_flags():
+    try:
+        return jsonify({"configured": True, "flags": list_feature_states()})
+    except FlagsmithError as exc:
+        return jsonify({"configured": False, "error": str(exc)}), 503
+
+
+@app.post("/api/rollback/request")
+def request_rollback():
+    data = request.get_json(silent=True) or {}
+    feature_name = str(data.get("feature_name", "")).strip()
+    reason = str(data.get("reason", "FeatureGuard detected a possible incident."))[:300]
+    if feature_name not in _allowed_rollback_flags():
+        return jsonify({"error": "This flag is not on the rollback allowlist."}), 403
+    try:
+        flags = list_feature_states()
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
+    target = next((item for item in flags if item["name"] == feature_name), None)
+    if target is None:
+        return jsonify({"error": "Flag not found in the configured Flagsmith environment."}), 404
+    if not target["enabled"]:
+        return jsonify({"error": "This flag is already OFF; no rollback is needed."}), 409
+
+    approval_id = secrets.token_urlsafe(24)
+    _pending_rollbacks[approval_id] = {
+        "feature_name": feature_name,
+        "reason": reason,
+        "expires_at": time.time() + APPROVAL_TTL_SECONDS,
+    }
+    return jsonify({
+        "approval_id": approval_id,
+        "feature_name": feature_name,
+        "current_state": "ON",
+        "proposed_state": "OFF",
+        "reason": reason,
+        "expires_in_seconds": APPROVAL_TTL_SECONDS,
+        "message": "Rollback prepared. Nothing has changed yet; explicit approval is required."
+    })
+
+
+@app.post("/api/rollback/approve")
+def approve_rollback():
+    data = request.get_json(silent=True) or {}
+    approval_id = str(data.get("approval_id", ""))
+    pending = _pending_rollbacks.pop(approval_id, None)
+    if not pending or pending["expires_at"] < time.time():
+        return jsonify({"error": "Approval is missing, expired, or already used. Request a new rollback."}), 400
+
+    feature_name = pending["feature_name"]
+    if feature_name not in _allowed_rollback_flags():
+        return jsonify({"error": "This flag is no longer on the rollback allowlist."}), 403
+    try:
+        updated = set_feature_enabled(feature_name, False)
+        verified = next((
+            item for item in list_feature_states()
+            if item["name"] == feature_name
+            and item.get("feature_segment") is None
+            and item.get("identity") is None
+        ), None)
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc), "changed": False}), 502
+    if verified is None or verified["enabled"]:
+        return jsonify({"error": "Flagsmith did not confirm the rollback state.", "changed": True}), 502
+
+    message = (
+        "Rollback complete. Checkout is now using the known-good v1.0 configuration; Flagsmith confirmed the change."
+        if feature_name == "new_checkout"
+        else f"Rollback complete. {feature_name} is OFF and Flagsmith confirmed the new state."
+    )
+    return jsonify({
+        "success": True,
+        "changed": True,
+        "feature": updated,
+        "reason": pending["reason"],
+        "message": message
+    })
