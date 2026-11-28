@@ -99,12 +99,12 @@ def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeyp
 
     regression = client.post("/api/demo/generate-traffic")
     assert regression.status_code == 201
-    assert regression.json["failures"] == 4
+    assert regression.json["failures"] == 6
 
     detected = client.get("/api/monitor/anomalies")
     assert detected.status_code == 200
     checkout_alert = next(a for a in detected.json["alerts"] if a["feature_name"] == "checkout")
-    assert checkout_alert["failure_rate"] == 0.4
+    assert checkout_alert["failure_rate"] == 0.6
     assert checkout_alert["baseline"]["failure_rate"] == 0
     assert checkout_alert["simulated_data"] is True
 
