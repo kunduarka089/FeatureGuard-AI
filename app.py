@@ -42,9 +42,14 @@ def _checkout_regression():
         code = event.get("metadata", {}).get("error_code")
         if code:
             errors[code] = errors.get(code, 0) + 1
+    try:
+        flag = next((f for f in list_feature_states() if f["name"] == "new_checkout"), None)
+        current_version = "v2.0" if flag and flag["enabled"] else "v1.0"
+    except FlagsmithError:
+        current_version = checkout[0].get("metadata", {}).get("feature_version", "v1.0") if checkout else "v1.0"
     return {
         "feature_name": "checkout",
-        "current_version": "v2.0" if any(e.get("metadata", {}).get("feature_version") == "v2.0" for e in checkout[:100]) else "v1.0",
+        "current_version": current_version,
         "versions": versions,
         "v2_error_codes": errors,
         "release_id": next((e.get("metadata", {}).get("release_id") for e in v2_rows if e.get("metadata", {}).get("release_id")), None),
@@ -118,7 +123,7 @@ def monitor_anomalies():
     alerts = []
     v1 = regression["versions"]["v1.0"]
     v2 = regression["versions"]["v2.0"]
-    if v2["events"] >= min_events and v2["failure_rate"] is not None and v2["failure_rate"] >= failure_threshold:
+    if regression["current_version"] == "v2.0" and v2["events"] >= min_events and v2["failure_rate"] is not None and v2["failure_rate"] >= failure_threshold:
         alerts.append({
             "feature_name": "checkout",
             "events": v2["events"],
