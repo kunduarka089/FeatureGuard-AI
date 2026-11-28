@@ -20,24 +20,31 @@
     <div class="panel-head"><div><p class="eyebrow">FEATUREMIND</p><h2>Feature performance</h2></div><button onclick="loadData()">Refresh data</button></div>
     <div id="featureTable" class="empty">No events yet. Send a test event to begin.</div>
   </section>
+  <section class="panel" id="demoControls">
+    <div class="panel-head"><div><p class="eyebrow">CONTROLLED RELEASE DEMO</p><h2>Checkout release controls</h2></div><span class="hint">Developer view</span></div>
+    <p class="hint">First record a healthy v1.0 baseline. Then release v2.0 and generate clearly labelled simulated traffic. These controls affect the demo environment only.</p>
+    <div class="demo-actions"><button onclick="generateDemoTraffic()">Record 10 checkout attempts</button><button class="primary" onclick="deployCheckoutV2()">Deploy checkout v2.0</button></div>
+    <p id="demoStatus" class="hint" aria-live="polite">Ready. Start by recording v1.0 baseline traffic.</p>
+    <div id="recommendationCard" class="recommendation-card">AI recommendations and approval actions will appear here when a regression is detected.</div>
+  </section>
   <section class="panel" id="monitorPanel">
-    <div class="panel-head"><div><p class="eyebrow">AUTOMATED MONITOR</p><h2>Incident detection</h2></div><button onclick="scanAnomalies()">Scan now</button></div>
-    <p class="hint">Checks feature failure rates every 30 seconds. Alerts are investigative signals, not proof of causation. No flag is changed automatically.</p>
+    <div class="panel-head"><div><p class="eyebrow">AUTOMATED MONITOR</p><h2>Feature regression monitor</h2></div><button onclick="scanAnomalies()">Scan now</button></div>
+    <p class="hint">Compares the active checkout release with recorded version metrics. It checks every 30 seconds; correlation is a signal to investigate, not proof of cause.</p>
     <div id="anomalyResults" class="empty">Checking event data…</div>
   </section>
   <section class="panel">
-    <div class="panel-head"><div><p class="eyebrow">AI ANALYSIS</p><h2>Ask FeatureMind to analyse</h2></div><button class="primary" onclick="analyse()">Analyse events</button></div>
+    <div class="panel-head"><div><p class="eyebrow">AI ANALYSIS</p><h2>AI incident investigation</h2></div><button class="primary" onclick="analyse()">Analyse events</button></div>
     <pre id="analysis">AI analysis will appear here.</pre>
   </section>
   <section class="panel" id="rollbackPanel">
-    <div class="panel-head"><div><p class="eyebrow">ROLLBACKAI</p><h2>Feature-flag safety</h2></div><button onclick="loadFlags()">Refresh flags</button></div>
-    <p class="hint">Flags are read from your configured Flagsmith environment. Only allowlisted flags can be rolled back, and no change happens without your approval.</p>
+    <div class="panel-head"><div><p class="eyebrow">ROLLBACKAI</p><h2>Rollback approval</h2></div><button onclick="loadFlags()">Refresh flags</button></div>
+    <p class="hint">Approving the prepared action switches the Flagsmith checkout selector from v2.0 to the known-good v1.0 configuration. No change happens before approval.</p>
     <div id="flagList" class="empty">Loading Flagsmith flags…</div>
     <div id="rollbackStatus" class="hint" aria-live="polite"></div>
     <div id="approvalArea"></div>
   </section>
   <section class="panel">
-    <div class="panel-head"><div><p class="eyebrow">EVENT COLLECTOR</p><h2>Send a test event</h2></div></div>
+    <div class="panel-head"><div><p class="eyebrow">EVENT COLLECTOR</p><h2>Manual event collector</h2></div></div>
     <div class="event-form"><input id="eventName" value="checkout_completed" aria-label="Event name"><input id="featureName" value="new_checkout" aria-label="Feature name"><select id="eventSuccess"><option value="true">Successful</option><option value="false">Failed</option></select><button onclick="sendEvent()">Send event</button></div>
     <p id="eventMessage" class="hint">This creates a sample event in the local database.</p>
   </section>
