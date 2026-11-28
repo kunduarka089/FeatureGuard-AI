@@ -75,6 +75,13 @@ async function loadFlags(){
    data.flags.map(f=>'<tr><td>'+escapeHtml(f.name)+'</td><td>'+(f.enabled?'ON':'OFF')+'</td><td>'+
    (f.enabled && f.name==='new_checkout'?'<button onclick="requestRollback(\'new_checkout\')">Prepare rollback to v1.0</button>':'—')+
    '</td></tr>').join('')+'</tbody></table>';
+  const checkoutFlag=data.flags.find(f=>f.name==='new_checkout');
+  const demoStatus=document.getElementById('demoStatus');
+  if(checkoutFlag&&demoStatus){
+   demoStatus.textContent=checkoutFlag.enabled
+    ?'Checkout v2.0 is currently active. Prepare and approve a rollback to v1.0 before recording the healthy baseline.'
+    :'Checkout v1.0 is active. Record 10 attempts to establish the healthy baseline, then deploy v2.0.';
+  }
  }catch(err){target.textContent='Flagsmith unavailable: '+err.message}
 }
 
