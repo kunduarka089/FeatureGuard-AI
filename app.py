@@ -28,6 +28,11 @@ def index():
     return render_template("index.html")
 
 
+@app.get("/shop")
+def shop():
+    return render_template("shop.html")
+
+
 @app.get("/api/health")
 def health():
     return jsonify({"status": "ok", "service": "FeatureGuard AI"})
