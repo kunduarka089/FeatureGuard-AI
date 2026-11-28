@@ -111,7 +111,10 @@ def summary():
 
 @app.post("/api/ai/analyse")
 def ai_analyse():
-    return jsonify(analyse_events(event_summary()))
+    return jsonify(analyse_events({
+        "feature_metrics": event_summary(),
+        "checkout_regression": _checkout_regression(),
+    }))
 
 
 @app.get("/api/monitor/anomalies")
