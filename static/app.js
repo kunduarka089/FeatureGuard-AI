@@ -87,7 +87,7 @@ async function requestRollback(featureName){
   const data=await res.json();
   if(!res.ok) throw new Error(data.error||'Could not prepare rollback.');
   pendingApprovalId=data.approval_id;
-  status.textContent='Review: '+data.feature_name+' will restore checkout v1.0. Reason: '+data.reason+' Nothing has changed yet.';
+  status.textContent='Review: restore checkout v1.0. Reason: '+data.reason+' Nothing has changed yet.';
   area.innerHTML='<button class="primary" onclick="approveRollback()">Approve rollback to v1.0</button> <button onclick="cancelRollback()">Cancel</button>';
  }catch(err){status.textContent='Rollback request failed: '+err.message}
 }
