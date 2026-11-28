@@ -29,9 +29,6 @@ async function checkout(){
  cart=0;document.getElementById('cartCount').textContent='0';
 }
 function notify(message){const el=document.getElementById('toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200);}
-function simulateIncident(){document.getElementById('incidentModal').hidden=false;}
-function closeIncident(){document.getElementById('incidentModal').hidden=true;}
-async function confirmIncident(){closeIncident();notify('Recording simulated checkout failures…');for(let i=1;i<=3;i++){await track('checkout_failed','new_checkout',false,{attempt:i,scenario:'simulated_incident'});}notify('3 failed checkouts recorded. Open the dashboard to scan and investigate.');}
 async function init(){renderProducts(catalog);try{const res=await fetch('/api/flagsmith/flags');const data=await res.json();if(!res.ok||!data.configured)throw new Error(data.error||'Flag service unavailable');data.flags.forEach(f=>flags[f.name]=f.enabled);document.getElementById('flagStatus').textContent='Live feature flags connected';document.getElementById('discountBanner').hidden=!flags.discount_banner;document.getElementById('filterBar').hidden=!flags.product_filters;document.getElementById('recommendations').hidden=!flags.ai_recommendations;document.getElementById('checkoutFlag').textContent='Checkout experience: '+(flags.new_checkout?'v2.0':'v1.0');document.getElementById('checkoutCopy').textContent=flags.new_checkout?'You are viewing our latest checkout experience.':'A smooth, simple checkout experience.';track('storefront_opened','storefront');}catch(e){document.getElementById('flagStatus').textContent='Feature flags unavailable — '+e.message;notify('Storefront loaded, but live feature flags could not be reached.');}}
 document.getElementById('productSearch')?.addEventListener('input',e=>{searchTerm=e.target.value.toLowerCase();renderProducts(catalog);});
 
