@@ -17,6 +17,15 @@ function addToBag(id){cart++;document.getElementById('cartCount').textContent=ca
 function showRecommended(){let picks=[catalog[0],catalog[2],catalog[4]];renderProducts(picks);document.getElementById('products').scrollIntoView();track('recommendations_viewed','ai_recommendations');}
 async function checkout(){
  if(!cart){notify('Add an item to your bag before checkout.');return;}
+ // Re-read the flag at checkout time so an already-open storefront follows an approved rollback.
+ try{
+  const flagResponse=await fetch('/api/flagsmith/flags');
+  const flagData=await flagResponse.json();
+  if(!flagResponse.ok||!flagData.configured)throw new Error('Feature flags unavailable');
+  const checkoutFlag=flagData.flags.find(item=>item.name==='new_checkout');
+  if(checkoutFlag)flags.new_checkout=checkoutFlag.enabled;
+  document.getElementById('checkoutFlag').textContent='Checkout experience: '+(flags.new_checkout?'v2.0':'v1.0');
+ }catch(error){notify('Checkout is temporarily unavailable. Please try again.');return;}
  const version=flags.new_checkout?'v2.0':'v1.0';checkoutAttempt++;
  // v2.0 intentionally contains a repeatable demo validation regression (three in five attempts).
  const failed=version==='v2.0'&&[1,2,3].includes(checkoutAttempt%5);
