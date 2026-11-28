@@ -48,22 +48,18 @@ async function scanAnomalies(){
     '. '+(a.simulated_data?'This dataset is simulated demo traffic.':'Live event data.')+'</p><p>Recommendation: investigate the release and consider restoring v1.0. This correlation does not prove the release caused the failures.</p><button class="primary" onclick="investigateRegression()">Run AI investigation</button>';
    }
   }else{
+   target.textContent=data.message;
    const card=document.getElementById('recommendationCard');
    if(card&&data.checkout_regression&&data.checkout_regression.current_version==='v1.0'){
     const v1=data.checkout_regression.versions['v1.0'];
     card.textContent=v1.events?'Checkout v1.0 is active. Recorded v1.0 failure rate: '+Math.round((v1.failure_rate||0)*100)+'%. Continue testing to verify recovery.':'No checkout regression detected yet. Record baseline traffic, then deploy v2.0.';
    }
   }
-  }else if(data.insufficient_data.length){
-   target.innerHTML='<p>'+escapeHtml(data.message)+'</p><ul>'+data.insufficient_data.map(f=>
-    '<li><strong>'+escapeHtml(f.feature_name)+'</strong>: '+f.events+' / '+data.thresholds.minimum_events+' minimum events</li>'
-   ).join('')+'</ul>';
-  }else{
-   target.textContent=data.message;
+  if(data.insufficient_data.length&&data.status!=='alert'){
+   target.innerHTML+='<ul>'+data.insufficient_data.map(f=>'<li><strong>'+escapeHtml(f.feature_name)+'</strong>: '+f.events+' / '+data.thresholds.minimum_events+' minimum events</li>').join('')+'</ul>';
   }
  }catch(err){target.textContent='Monitor unavailable: '+err.message}
 }
-
 
 let pendingApprovalId = null;
 
