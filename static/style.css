@@ -22,3 +22,5 @@ footer{text-align:center;color:var(--muted);padding:30px;font-size:12px}
 .alert-item p{margin:8px 0}
 .alert-item small{color:#aab4cc}
 .status-pill{display:inline-block;margin-left:8px;padding:3px 8px;border-radius:999px;background:rgba(255,110,110,.16);color:#ffaaaa;font-size:11px;font-weight:700}
+
+.dashboard-shop-link{display:inline-block;margin-top:12px;color:#c5b8ff;font-weight:700;text-decoration:none;border:1px solid #51477d;padding:10px 14px;border-radius:9px}
