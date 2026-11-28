@@ -31,3 +31,15 @@ def test_event_ingestion_and_summary(client):
     summary = client.get("/api/summary").json
     assert summary[0]["feature_name"] == "shopping_bag"
     assert summary[0]["events"] == 1
+
+
+def test_legacy_selector_events_are_hidden_from_application_metrics(client):
+    response = client.post("/api/events", json={
+        "event_name": "legacy_checkout_event",
+        "feature_name": "new_checkout",
+        "success": False,
+        "value": 1
+    })
+    assert response.status_code == 201
+    assert client.get("/api/events").json == []
+    assert client.get("/api/summary").json == []
