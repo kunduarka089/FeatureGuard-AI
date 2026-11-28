@@ -1,58 +1,107 @@
-import json, sqlite3
+import json, os, sqlite3
 from pathlib import Path
-DB_PATH = Path(__file__).resolve().parent.parent / "featureguard.db"
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DB_PATH = Path(os.getenv("SQLITE_PATH", Path(__file__).resolve().parent.parent / "featureguard.db"))
 
 def connect():
+    if DATABASE_URL:
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
+        url = DATABASE_URL
+        if url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql://", 1)
+        return psycopg2.connect(url, cursor_factory=RealDictCursor)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 def init_db():
     with connect() as db:
-        db.execute("""
-        CREATE TABLE IF NOT EXISTS events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            event_name TEXT NOT NULL,
-            feature_name TEXT NOT NULL,
-            success INTEGER NOT NULL,
-            value REAL NOT NULL,
-            metadata TEXT NOT NULL,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-        """)
+        if DATABASE_URL:
+            db.cursor().execute("""
+                CREATE TABLE IF NOT EXISTS events (
+                    id BIGSERIAL PRIMARY KEY,
+                    event_name TEXT NOT NULL,
+                    feature_name TEXT NOT NULL,
+                    success BOOLEAN NOT NULL,
+                    value DOUBLE PRECISION NOT NULL,
+                    metadata TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+        else:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_name TEXT NOT NULL,
+                    feature_name TEXT NOT NULL,
+                    success INTEGER NOT NULL,
+                    value REAL NOT NULL,
+                    metadata TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
         db.commit()
 
 def save_event(event_name, feature_name, success, value, metadata):
     with connect() as db:
-        cur = db.execute(
-            "INSERT INTO events(event_name, feature_name, success, value, metadata) VALUES(?,?,?,?,?)",
-            (event_name, feature_name, int(success), value, json.dumps(metadata))
-        )
+        if DATABASE_URL:
+            cur = db.cursor()
+            cur.execute(
+                "INSERT INTO events(event_name, feature_name, success, value, metadata) VALUES(%s,%s,%s,%s,%s) RETURNING id",
+                (event_name, feature_name, bool(success), value, json.dumps(metadata))
+            )
+            event_id = cur.fetchone()["id"]
+        else:
+            cur = db.execute(
+                "INSERT INTO events(event_name, feature_name, success, value, metadata) VALUES(?,?,?,?,?)",
+                (event_name, feature_name, int(success), value, json.dumps(metadata))
+            )
+            event_id = cur.lastrowid
         db.commit()
-        return cur.lastrowid
+        return event_id
 
 def recent_events(limit=100):
     with connect() as db:
-        rows = db.execute(
-            "SELECT id,event_name,feature_name,success,value,metadata,created_at FROM events ORDER BY id DESC LIMIT ?",
-            (limit,)
-        ).fetchall()
+        if DATABASE_URL:
+            cur = db.cursor()
+            cur.execute("SELECT id,event_name,feature_name,success,value,metadata,created_at FROM events ORDER BY id DESC LIMIT %s", (limit,))
+            rows = cur.fetchall()
+        else:
+            rows = db.execute(
+                "SELECT id,event_name,feature_name,success,value,metadata,created_at FROM events ORDER BY id DESC LIMIT ?",
+                (limit,)
+            ).fetchall()
     result = []
     for row in rows:
         item = dict(row)
-        item["metadata"] = json.loads(item["metadata"])
+        item["metadata"] = json.loads(item["metadata"]) if isinstance(item["metadata"], str) else item["metadata"]
         item["success"] = bool(item["success"])
         result.append(item)
     return result
 
 def event_summary():
     with connect() as db:
-        rows = db.execute("""
+        sql = """
+            SELECT feature_name, COUNT(*) AS events,
+                   SUM(CASE WHEN success THEN 1 ELSE 0 END) AS successes,
+                   SUM(CASE WHEN NOT success THEN 1 ELSE 0 END) AS failures,
+                   ROUND(AVG(value)::numeric, 3) AS average_value,
+                   ROUND((SUM(CASE WHEN NOT success THEN 1 ELSE 0 END)::numeric / COUNT(*)), 3) AS failure_rate
+            FROM events GROUP BY feature_name ORDER BY events DESC
+        """ if DATABASE_URL else """
             SELECT feature_name, COUNT(*) AS events,
                    SUM(success) AS successes,
                    COUNT(*) - SUM(success) AS failures,
                    ROUND(AVG(value), 3) AS average_value,
                    ROUND(1.0 * (COUNT(*) - SUM(success)) / COUNT(*), 3) AS failure_rate
             FROM events GROUP BY feature_name ORDER BY events DESC
-        """).fetchall()
+        """
+        if DATABASE_URL:
+            cur = db.cursor()
+            cur.execute(sql)
+            rows = cur.fetchall()
+        else:
+            rows = db.execute(sql).fetchall()
     return [dict(row) for row in rows]
