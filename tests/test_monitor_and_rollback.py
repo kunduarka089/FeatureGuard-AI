@@ -76,3 +76,40 @@ def test_rollback_approval_changes_flag_only_after_approval(client, monkeypatch)
     reused = client.post("/api/rollback/approve", json={"approval_id": approval_id})
     assert reused.status_code == 400
     assert len(changed) == 1
+
+
+def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeypatch):
+    state = {"enabled": False}
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": state["enabled"]}
+    ])
+    def set_flag(name, enabled):
+        state["enabled"] = enabled
+        return {"name": name, "enabled": enabled}
+    monkeypatch.setattr(app_module, "set_feature_enabled", set_flag)
+
+    baseline = client.post("/api/demo/generate-traffic")
+    assert baseline.status_code == 201
+    assert baseline.json["version"] == "v1.0"
+    assert baseline.json["failures"] == 0
+
+    release = client.post("/api/demo/deploy-v2")
+    assert release.status_code == 200
+    assert release.json["version"] == "v2.0"
+
+    regression = client.post("/api/demo/generate-traffic")
+    assert regression.status_code == 201
+    assert regression.json["failures"] == 4
+
+    detected = client.get("/api/monitor/anomalies")
+    assert detected.status_code == 200
+    checkout_alert = next(a for a in detected.json["alerts"] if a["feature_name"] == "checkout")
+    assert checkout_alert["failure_rate"] == 0.4
+    assert checkout_alert["baseline"]["failure_rate"] == 0
+    assert checkout_alert["simulated_data"] is True
+
+    state["enabled"] = False
+    recovered = client.get("/api/monitor/anomalies")
+    assert recovered.status_code == 200
+    assert not any(a["feature_name"] == "checkout" for a in recovered.json["alerts"])
+    assert recovered.json["checkout_regression"]["current_version"] == "v1.0"
