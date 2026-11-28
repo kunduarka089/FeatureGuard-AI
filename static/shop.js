@@ -18,8 +18,8 @@ function showRecommended(){let picks=[catalog[0],catalog[2],catalog[4]];renderPr
 async function checkout(){
  if(!cart){notify('Add an item to your bag before checkout.');return;}
  const version=flags.new_checkout?'v2.0':'v1.0';checkoutAttempt++;
- // v2.0 intentionally contains a repeatable demo validation regression (about one in three attempts).
- const failed=version==='v2.0'&&checkoutAttempt%3===0;
+ // v2.0 intentionally contains a repeatable demo validation regression (three in five attempts).
+ const failed=version==='v2.0'&&[1,2,3].includes(checkoutAttempt%5);
  await track(failed?'checkout_failed':'checkout_completed','checkout',!failed,{
   cart_items:cart,feature_version:version,release_id:version==='v2.0'?'checkout-release-2.0':'checkout-release-1.0',
   simulated:true,error_code:failed?'CHECKOUT_VALIDATION_ERROR':undefined
