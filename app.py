@@ -210,7 +210,7 @@ def demo_generate_traffic():
         return jsonify({"error": "The new_checkout selector was not found."}), 404
     version = "v2.0" if selected["enabled"] else "v1.0"
     if version == "v2.0":
-        outcomes = [True, True, False, True, False, True, False, True, True, False]
+        outcomes = [True, False, False, True, False, False, True, False, False, True]
         error_code = "CHECKOUT_VALIDATION_ERROR"
     else:
         outcomes = [True] * 10
