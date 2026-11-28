@@ -24,7 +24,7 @@ def test_monitor_detects_repeated_failures(client):
     for index in range(3):
         response = client.post("/api/events", json={
             "event_name": f"checkout_attempt_{index}",
-            "feature_name": "new_checkout",
+            "feature_name": "shopping_bag",
             "success": index == 0,
         })
         assert response.status_code == 201
@@ -32,7 +32,7 @@ def test_monitor_detects_repeated_failures(client):
     response = client.get("/api/monitor/anomalies")
     assert response.status_code == 200
     assert response.json["status"] == "alert"
-    assert response.json["alerts"][0]["feature_name"] == "new_checkout"
+    assert response.json["alerts"][0]["feature_name"] == "shopping_bag"
     assert response.json["alerts"][0]["failures"] == 2
 
 
