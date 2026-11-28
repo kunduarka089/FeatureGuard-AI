@@ -23,11 +23,11 @@ def test_event_validation(client):
 def test_event_ingestion_and_summary(client):
     response = client.post("/api/events", json={
         "event_name": "checkout_completed",
-        "feature_name": "new_checkout",
+        "feature_name": "shopping_bag",
         "success": True,
         "value": 1
     })
     assert response.status_code == 201
     summary = client.get("/api/summary").json
-    assert summary[0]["feature_name"] == "new_checkout"
+    assert summary[0]["feature_name"] == "shopping_bag"
     assert summary[0]["events"] == 1
