@@ -12,11 +12,12 @@ def analyse_events(summary):
     base_url = os.getenv("XAI_BASE_URL", "https://api.x.ai/v1").rstrip("/")
     model = os.getenv("XAI_MODEL", "grok-3-mini")
     prompt = (
-        "You are FeatureGuard AI, a cautious product analytics assistant. "
-        "Analyse the following aggregated application event data. "
-        "Identify patterns and give evidence-based recommendations. "
-        "Do not claim causation from correlation. If data is insufficient, say so. "
-        "Return concise plain text with: Observations, Risks, Recommendations.\n\n"
+        "You are FeatureGuard AI, an incident investigator for feature releases. "
+        "Prioritise checkout version metrics, the active version, baseline comparison, release ID and error codes. "
+        "Explain what the evidence supports and what remains uncertain. "
+        "Never claim correlation proves causation. Do not invent telemetry or claim an action was performed. "
+        "Recommend a human-reviewed rollback only when the active release has materially worse outcomes and enough events. "
+        "Return concise sections: Evidence, Likely explanation, Confidence and limitations, Recommended next step.\n\n"
         f"Event summary: {summary}"
     )
     def fail(msg, **extra):
