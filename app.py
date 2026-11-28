@@ -47,10 +47,30 @@ def _checkout_regression():
         current_version = "v2.0" if flag and flag["enabled"] else "v1.0"
     except FlagsmithError:
         current_version = checkout[0].get("metadata", {}).get("feature_version", "v1.0") if checkout else "v1.0"
+    rollback_events = [
+        event for event in events
+        if event.get("event_name") == "rollback_approved"
+        and event.get("metadata", {}).get("restored_checkout_version") == "v1.0"
+    ]
+    latest_rollback_id = rollback_events[0]["id"] if rollback_events else None
+    post_rollback_rows = [
+        event for event in checkout
+        if latest_rollback_id is not None
+        and event["id"] > latest_rollback_id
+        and event.get("metadata", {}).get("feature_version") == "v1.0"
+    ]
+    post_rollback_failures = sum(1 for event in post_rollback_rows if not event["success"])
+    post_rollback = {
+        "events": len(post_rollback_rows),
+        "failures": post_rollback_failures,
+        "successes": len(post_rollback_rows) - post_rollback_failures,
+        "failure_rate": round(post_rollback_failures / len(post_rollback_rows), 3) if post_rollback_rows else None,
+    }
     return {
         "feature_name": "checkout",
         "current_version": current_version,
         "versions": versions,
+        "post_rollback": post_rollback,
         "v2_error_codes": errors,
         "release_id": next((e.get("metadata", {}).get("release_id") for e in v2_rows if e.get("metadata", {}).get("release_id")), None),
         "simulated_data": any(e.get("metadata", {}).get("simulated") for e in checkout),
