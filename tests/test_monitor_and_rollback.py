@@ -108,8 +108,24 @@ def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeyp
     assert checkout_alert["baseline"]["failure_rate"] == 0
     assert checkout_alert["simulated_data"] is True
 
-    state["enabled"] = False
+    prepared = client.post("/api/rollback/request", json={
+        "feature_name": "new_checkout",
+        "reason": "Regression confirmed in the test scenario",
+    })
+    assert prepared.status_code == 200
+    approved = client.post("/api/rollback/approve", json={
+        "approval_id": prepared.json["approval_id"]
+    })
+    assert approved.status_code == 200
+    assert state["enabled"] is False
+
+    post_rollback = client.post("/api/demo/generate-traffic")
+    assert post_rollback.status_code == 201
+    assert post_rollback.json["version"] == "v1.0"
     recovered = client.get("/api/monitor/anomalies")
     assert recovered.status_code == 200
     assert not any(a["feature_name"] == "checkout" for a in recovered.json["alerts"])
-    assert recovered.json["checkout_regression"]["current_version"] == "v1.0"
+    regression_state = recovered.json["checkout_regression"]
+    assert regression_state["current_version"] == "v1.0"
+    assert regression_state["post_rollback"]["events"] == 10
+    assert regression_state["post_rollback"]["failure_rate"] == 0
