@@ -39,6 +39,21 @@ async function scanAnomalies(){
     '<article class="alert-item"><strong>'+escapeHtml(a.feature_name)+'</strong> <span class="status-pill">'+escapeHtml(a.severity.toUpperCase())+'</span><p>'+
     escapeHtml(a.message)+'</p><small>'+a.events+' events checked · '+Math.round(a.failure_rate*100)+'% failure rate</small></article>'
    ).join('')+'</div><p class="hint">'+escapeHtml(data.message)+'</p>';
+   const a=data.alerts.find(x=>x.feature_name==='checkout');
+   const card=document.getElementById('recommendationCard');
+   if(a&&card){
+    const base=a.baseline||{};
+    card.innerHTML='<strong>Potential checkout regression · v2.0 active</strong><p>v1.0 baseline: '+(base.events?Math.round(base.failure_rate*100)+'% failures ('+base.failures+'/'+base.events+')':'not recorded')+
+    ' · v2.0: '+Math.round(a.failure_rate*100)+'% failures ('+a.failures+'/'+a.events+').</p><p>Error signals: '+escapeHtml(Object.keys(a.error_codes||{}).join(', ')||'No error codes recorded')+
+    '. '+(a.simulated_data?'This dataset is simulated demo traffic.':'Live event data.')+'</p><p>Recommendation: investigate the release and consider restoring v1.0. This correlation does not prove the release caused the failures.</p><button class="primary" onclick="investigateRegression()">Run AI investigation</button>';
+   }
+  }else{
+   const card=document.getElementById('recommendationCard');
+   if(card&&data.checkout_regression&&data.checkout_regression.current_version==='v1.0'){
+    const v1=data.checkout_regression.versions['v1.0'];
+    card.textContent=v1.events?'Checkout v1.0 is active. Recorded v1.0 failure rate: '+Math.round((v1.failure_rate||0)*100)+'%. Continue testing to verify recovery.':'No checkout regression detected yet. Record baseline traffic, then deploy v2.0.';
+   }
+  }
   }else if(data.insufficient_data.length){
    target.innerHTML='<p>'+escapeHtml(data.message)+'</p><ul>'+data.insufficient_data.map(f=>
     '<li><strong>'+escapeHtml(f.feature_name)+'</strong>: '+f.events+' / '+data.thresholds.minimum_events+' minimum events</li>'
@@ -93,6 +108,26 @@ async function approveRollback(){
   if(!res.ok) throw new Error(data.error||'Rollback failed.');
   status.textContent=data.message;loadFlags();
  }catch(err){status.textContent='Rollback failed: '+err.message}
+}
+async function deployCheckoutV2(){
+ const status=document.getElementById('demoStatus');status.textContent='Publishing checkout v2.0 through Flagsmith…';
+ try{const res=await fetch('/api/demo/deploy-v2',{method:'POST'});const data=await res.json();if(!res.ok)throw new Error(data.error||'Release failed.');
+ status.textContent=data.message;loadFlags();scanAnomalies();
+ }catch(err){status.textContent='Could not deploy v2.0: '+err.message}
+}
+async function generateDemoTraffic(){
+ const status=document.getElementById('demoStatus');status.textContent='Recording controlled demo traffic…';
+ try{const res=await fetch('/api/demo/generate-traffic',{method:'POST'});const data=await res.json();if(!res.ok)throw new Error(data.error||'Traffic generation failed.');
+ status.textContent=data.message+' '+data.failures+' failures recorded; all events are labelled simulated.';
+ await loadData();await scanAnomalies();
+ }catch(err){status.textContent='Could not generate traffic: '+err.message}
+}
+async function investigateRegression(){
+ const target=document.getElementById('analysis');target.textContent='AI is reviewing version metrics, release information and error signals…';
+ try{const res=await fetch('/api/ai/analyse',{method:'POST'});const data=await res.json();target.textContent=data.analysis||data.message||data.error||'No analysis returned.';
+ const card=document.getElementById('recommendationCard');
+ if(data.analysis&&card){card.innerHTML+='<p><strong>AI investigation:</strong></p><p>'+escapeHtml(data.analysis).replace(/\\n/g,'<br>')+'</p><button class="primary" onclick="requestRollback(\'new_checkout\')">Prepare rollback to v1.0</button>';}
+ }catch(err){target.textContent='AI investigation failed: '+err.message}
 }
 function cancelRollback(){
  pendingApprovalId=null;
