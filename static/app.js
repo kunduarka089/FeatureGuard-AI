@@ -51,8 +51,17 @@ async function scanAnomalies(){
    target.textContent=data.message;
    const card=document.getElementById('recommendationCard');
    if(card&&data.checkout_regression&&data.checkout_regression.current_version==='v1.0'){
-    const v1=data.checkout_regression.versions['v1.0'];
-    card.textContent=v1.events?'Checkout v1.0 is active. Recorded v1.0 failure rate: '+Math.round((v1.failure_rate||0)*100)+'%. Continue testing to verify recovery.':'No checkout regression detected yet. Record baseline traffic, then deploy v2.0.';
+    const regression=data.checkout_regression;
+    const v1=regression.versions['v1.0'];
+    const v2=regression.versions['v2.0'];
+    const after=regression.post_rollback||{events:0};
+    if(after.events){
+     card.textContent='Rollback recovery check: v1.0 is active. Post-rollback traffic: '+after.events+' attempts, '+Math.round((after.failure_rate||0)*100)+'% failures. Previous v2.0 failure rate: '+Math.round((v2.failure_rate||0)*100)+'%.';
+    }else if(regression.current_version==='v1.0'&&regression.release_id){
+     card.textContent='Rollback to v1.0 is active. Record checkout attempts now to verify post-rollback recovery.';
+    }else{
+     card.textContent=v1.events?'Checkout v1.0 is active. Baseline failure rate: '+Math.round((v1.failure_rate||0)*100)+'%. Deploy v2.0 when ready.':'No checkout regression detected yet. Record baseline traffic, then deploy v2.0.';
+    }
    }
   }
   if(data.insufficient_data.length&&data.status!=='alert'){
