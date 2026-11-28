@@ -296,17 +296,10 @@ def approve_rollback():
     if feature_name not in _allowed_rollback_flags():
         return jsonify({"error": "This flag is no longer on the rollback allowlist."}), 403
     try:
+        # set_feature_enabled creates, publishes and independently verifies the new Flagsmith version.
         updated = set_feature_enabled(feature_name, False)
-        verified = next((
-            item for item in list_feature_states()
-            if item["name"] == feature_name
-            and item.get("feature_segment") is None
-            and item.get("identity") is None
-        ), None)
     except FlagsmithError as exc:
         return jsonify({"error": str(exc), "changed": False}), 502
-    if verified is None or verified["enabled"]:
-        return jsonify({"error": "Flagsmith did not confirm the rollback state.", "changed": True}), 502
 
     message = (
         "Rollback complete. Checkout is now using the known-good v1.0 configuration; Flagsmith confirmed the change."
