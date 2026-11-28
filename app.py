@@ -184,7 +184,10 @@ def monitor_anomalies():
 def demo_deploy_v2():
     """Demo release: turn on the Flagsmith selector that routes checkout to v2.0."""
     try:
-        updated = set_feature_enabled("new_checkout", True)
+        current = next((f for f in list_feature_states() if f["name"] == "new_checkout"), None)
+        if current is None:
+            return jsonify({"error": "The new_checkout selector was not found."}), 404
+        updated = current if current["enabled"] else set_feature_enabled("new_checkout", True)
     except FlagsmithError as exc:
         return jsonify({"error": str(exc)}), 502
     return jsonify({
