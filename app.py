@@ -101,7 +101,8 @@ def ingest_event():
 
 @app.get("/api/events")
 def get_events():
-    return jsonify(recent_events())
+    # Exclude legacy events that used the feature-flag name as an app feature.
+    return jsonify([event for event in recent_events() if event["feature_name"] != "new_checkout"])
 
 
 @app.get("/api/summary")
