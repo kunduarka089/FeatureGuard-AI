@@ -1,97 +1,83 @@
 # FeatureGuard AI
 
-AI-assisted feature regression detection and approval-based recovery using xAI (Grok) and Flagsmith.
+Feature-flag performance monitoring and AI-assisted protection, powered by Flagsmith and xAI.
 
-## Current MVP
+## Dashboard layout
 
-- Flask dashboard with event collection and feature-performance summaries.
-- Grok investigation using aggregated event metrics, checkout versions, release identifiers and error codes.
-- Server-side Flagsmith Management API integration; management credentials never reach browser JavaScript.
-- Version-aware checkout regression monitor. It compares v2.0 against the recorded v1.0 baseline and raises an alert when the active v2.0 failure rate crosses the configured threshold.
-- Human approval is required before restoring v1.0 through the Flagsmith feature selector.
-- The approved Flagsmith update is verified by the server-side client and recorded in the event audit trail.
-- Automated backend tests cover anomaly detection, version comparison, rollback approval and recovery.
+The dashboard focuses on three selected flags:
 
-## Demo architecture
+1. **Checkout** — Flagsmith flag `new_checkout`; OFF selects the known-good checkout v1.0, ON selects v2.0.
+2. **AI recommendations** — demo feature with a clearly labelled, intentionally poor synthetic dataset.
+3. **Product filters** — demo feature with no events yet, so its performance card stays empty until events arrive.
 
-The `new_checkout` Flagsmith boolean feature state selects between two checkout implementations already present in the demo app:
+Other Flagsmith flags in the project are left untouched and are not displayed in this three-feature dashboard.
 
-- Flag OFF → checkout v1.0 (known-good path).
-- Flag ON → checkout v2.0 (intentionally faulty demo path).
+## Main capabilities
 
-This is a feature-configuration rollback, not a source-code rollback. Flagsmith changes the selected version; it does not revert arbitrary application code.
+- Top-level event count, flag count, success rate and failures.
+- Feature controls with ON/OFF switches backed by Flagsmith.
+- Separate FeatureMind performance cards with success trend charts, event counts, failures, average values and error-code summaries.
+- A live monitor that checks feature success rates while the service is awake.
+- **Manual mode:** AI investigates a feature regression and shows its report, graph and Approve/Reject actions. No change is made without approval.
+- **Automatic mode:** AI investigates alerts and disables a feature when it crosses the automatic-disable benchmark.
+- AI assistant with concise responses, individual anomaly charts and an all-feature overview when **Analyse all features** is clicked.
 
-## Required environment variables
+## Monitoring benchmarks
 
-Set these in your hosting provider's secret environment settings. Never commit real values.
+Defaults (configurable through Render environment variables):
+
+| Setting | Default | Meaning |
+|---|---:|---|
+| `ANOMALY_MIN_EVENTS` | 5 | Minimum event sample before a feature is assessed |
+| `ANOMALY_FAILURE_RATE` | 0.35 | Show an alert when failures reach 35% |
+| `AUTO_DISABLE_FAILURE_RATE` | 0.60 | In Automatic mode, switch a feature OFF at 60% failures |
+
+The dashboard polls every 10 seconds. A server-side background check also runs every 15 seconds while the web process is awake. Free hosting can sleep when idle, so this is not a guaranteed always-on production monitor.
+
+## AI and safety
+
+- Grok receives only collected feature metrics, sample counts and error signals.
+- The AI is instructed to be concise and not to claim correlation proves causation.
+- Automatic mode is opt-in; the dashboard starts in Manual mode.
+- Only `new_checkout`, `ai_recommendations` and `product_filters` are allowlisted for control actions by default.
+- Manual approvals are one-time and expire after five minutes.
+- Feature toggles and approvals update Flagsmith server-side; management credentials are never sent to browser JavaScript.
+- The demo sample dataset is labelled synthetic. It is not real customer telemetry.
+
+## Environment variables
 
 | Variable | Purpose |
 |---|---|
-| `XAI_API_KEY` | xAI API key for Grok |
-| `XAI_BASE_URL` | `https://api.x.ai/v1` |
-| `XAI_MODEL` | `grok-3-mini` (or another model enabled for your key) |
-| `FLAGSMITH_API_TOKEN` | Secret Flagsmith Organisation Management API token |
-| `FLAGSMITH_ENVIRONMENT_KEY` | Development environment key used by the server |
-| `FLAGSMITH_API_URL` | `https://api.flagsmith.com` |
-| `ROLLBACK_ALLOWED_FLAGS` | Defaults to `new_checkout`; comma-separated allowlist |
-| `ANOMALY_MIN_EVENTS` | Minimum events before evaluating a version (default 3) |
-| `ANOMALY_FAILURE_RATE` | Failure-rate alert threshold (default 0.5) |
+| `XAI_API_KEY` | xAI API key |
+| `XAI_BASE_URL` | Defaults to `https://api.x.ai/v1` |
+| `XAI_MODEL` | Defaults to `grok-3-mini` |
+| `FLAGSMITH_API_TOKEN` | Secret Flagsmith Management API token |
+| `FLAGSMITH_ENVIRONMENT_KEY` | Flagsmith environment key |
+| `FLAGSMITH_API_URL` | Defaults to `https://api.flagsmith.com` |
+| `ROLLBACK_ALLOWED_FLAGS` | Defaults to the three dashboard flags |
+| `ANOMALY_MIN_EVENTS` | Defaults to `5` |
+| `ANOMALY_FAILURE_RATE` | Defaults to `0.35` |
+| `AUTO_DISABLE_FAILURE_RATE` | Defaults to `0.60` |
 
-The Flagsmith Management API token and environment key stay server-side.
+Keep all secrets in Render's private environment settings. Do not commit them.
 
-## Run locally
+## Local development
 
-1. Install Python 3.10 or newer.
-2. Create and activate a virtual environment, then install dependencies:
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+python app.py
+```
 
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
+Open `http://localhost:5000`. Run tests with `pytest -q`.
 
-3. Copy `.env.example` to `.env` and fill in the values.
-4. Start the app with `python app.py`.
-5. Open `http://localhost:5000`.
+## Important limitations before real production use
 
-On Windows, activate the environment with `.venv\\Scripts\\activate`.
-
-## Hackathon demo flow
-
-1. Open the dashboard and check the active checkout flag.
-2. If v2.0 is already active, use **Prepare rollback to v1.0**, review it and approve it. This ensures a clean baseline.
-3. Open **Checkout release controls** and record 10 attempts. With v1.0 active, the demo baseline should be healthy.
-4. Select **Deploy checkout v2.0**. This publishes the enabled state through Flagsmith.
-5. Record 10 attempts again. The v2.0 demo dataset deliberately contains a 60% failure rate and a validation error code; all generated events are marked as simulated.
-6. The monitor compares v2.0 with v1.0 and raises a regression alert.
-7. Select **Run AI investigation** to have Grok review the evidence and limitations.
-8. Select **Prepare rollback to v1.0**, review the proposed action and explicitly approve it.
-9. Open the storefront and retry checkout. It refreshes the Flagsmith selector on each attempt, so it follows the approved rollback without requiring a page reload.
-10. Record another 10 attempts to verify the v1.0 recovery metrics.
-
-The generated 10-event traffic batches are labelled simulated. The monitor treats correlation as an investigative signal, not proof that a release caused a problem. No rollback happens automatically.
-
-## API
-
-- `GET /api/health`
-- `POST /api/events`, `GET /api/events`, `GET /api/summary`
-- `GET /api/monitor/anomalies`
-- `POST /api/ai/analyse`
-- `GET /api/flagsmith/flags`
-- `POST /api/demo/deploy-v2`
-- `POST /api/demo/generate-traffic`
-- `POST /api/rollback/request`
-- `POST /api/rollback/approve`
-
-## Tests
-
-Run `pytest -q`.
-
-## Important MVP limitations
-
-- The monitor uses a configurable failure-rate threshold, not statistical anomaly detection. It is not a continuous background worker; the dashboard polls it while open.
-- Demo traffic is deterministic and simulated. The storefront checkout failure is also intentionally injected for demonstration.
-- Only `new_checkout` is allowlisted by default.
-- Approval tokens are one-time, expire after five minutes and are held in memory; restarting the service invalidates pending approvals.
-- The demo controls and event APIs are not protected by user authentication. Add authentication, authorization, CSRF protection and rate limiting before using this with real users or production systems.
-- SQLite fallback storage is local to the host. Use the configured PostgreSQL database for persistent hosted data.
+- Render free services may sleep while idle; the background monitor cannot run while the service is stopped.
+- The monitor uses configurable sample-count and failure-rate thresholds, not advanced statistical anomaly detection.
+- The seeded AI recommendations dataset is synthetic and intentionally poor to make the demo monitor visible.
+- Feature flags do not roll back arbitrary application source code. The checkout selector chooses between two implementations already in the demo application.
+- The MVP does not yet include user authentication, role-based permissions, CSRF protection or rate limiting. Do not expose the control dashboard to untrusted users or use it for production feature management until these are added.
+- Background monitor state and pending approval tokens are in memory and reset when the service restarts.
