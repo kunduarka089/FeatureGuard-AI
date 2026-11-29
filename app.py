@@ -248,10 +248,20 @@ def monitor_mode():
 def reject_rollback():
     data = request.get_json(silent=True) or {}
     approval_id = str(data.get("approval_id", ""))
-    pending = _pending_rollbacks.pop(approval_id, None)
-    if not pending or pending["expires_at"] < time.time():
-        return jsonify({"error": "Recommendation is missing, expired, or already handled."}), 400
-    return jsonify({"success": True, "message": "Recommendation rejected. No feature flag was changed."})
+    pending = _pending_rollbacks.pop(approval_id, None) if approval_id else None
+    flag_name = str(data.get("flag_name", ""))[:100]
+    if pending and pending["expires_at"] >= time.time():
+        flag_name = pending["feature_name"]
+    if not flag_name:
+        return jsonify({"error": "A feature name is required to reject this recommendation."}), 400
+    save_event(
+        event_name="feature_recommendation_rejected",
+        feature_name="featureguard",
+        success=True,
+        value=1,
+        metadata={"flag": flag_name, "mode": "manual"},
+    )
+    return jsonify({"success": True, "message": f"Recommendation for {flag_name} rejected. No feature flag was changed."})
 
 
 @app.get("/")
@@ -305,10 +315,29 @@ def summary():
 
 @app.post("/api/ai/analyse")
 def ai_analyse():
-    return jsonify(analyse_events({
-        "feature_metrics": [item for item in event_summary() if item["feature_name"] != "new_checkout"],
-        "checkout_regression": _checkout_regression(),
-    }))
+    try:
+        _ensure_demo_feature_data()
+        return jsonify(analyse_events({
+            "feature_metrics": _feature_metrics(),
+            "overview": "Summarise all three dashboard features.",
+        }))
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.post("/api/ai/chat")
+def ai_chat():
+    data = request.get_json(silent=True) or {}
+    question = str(data.get("message", "")).strip()[:300]
+    if not question:
+        return jsonify({"error": "Enter a question first."}), 400
+    try:
+        return jsonify(analyse_events({
+            "feature_metrics": _feature_metrics(),
+            "user_question": question,
+        }))
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
 
 
 @app.get("/api/monitor/anomalies")
@@ -513,24 +542,23 @@ def approve_rollback():
     except FlagsmithError as exc:
         return jsonify({"error": str(exc), "changed": False}), 502
 
-    if feature_name == "new_checkout":
-        save_event(
-            event_name="rollback_approved",
-            feature_name="featureguard",
-            success=True,
-            value=1,
-            metadata={
-                "action": "flagsmith_feature_version_rollback",
-                "flag": feature_name,
-                "restored_checkout_version": "v1.0",
-                "reason": pending["reason"],
-            },
-        )
-    message = (
-        "Rollback complete. Checkout is now using the known-good v1.0 configuration; Flagsmith confirmed the change."
-        if feature_name == "new_checkout"
-        else f"Rollback complete. {feature_name} is OFF and Flagsmith confirmed the new state."
+    save_event(
+        event_name="feature_disabled_with_approval",
+        feature_name="featureguard",
+        success=True,
+        value=1,
+        metadata={
+            "action": "manual_feature_disable",
+            "flag": feature_name,
+            "restored_checkout_version": "v1.0" if feature_name == "new_checkout" else None,
+            "reason": pending["reason"],
+        },
     )
+    message = (
+        "Checkout is now using the known-good v1.0 configuration."
+        if feature_name == "new_checkout"
+        else f"{feature_name} has been switched OFF."
+    ) + " Flagsmith confirmed the change."
     return jsonify({
         "success": True,
         "changed": True,
