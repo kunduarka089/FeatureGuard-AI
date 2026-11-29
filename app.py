@@ -514,20 +514,21 @@ def monitor_anomalies():
             insufficient.append({"feature_name": item["label"], "events": monitored_events, "required": minimum})
             continue
         successes = monitored_events - monitored_failures
-        success_rate = successes / monitored_events
+        active_success_rate = successes / monitored_events
+        overall_success_rate = (item["success_rate"] / 100) if item.get("success_rate") is not None else active_success_rate
         failure_rate = monitored_failures / monitored_events
         trend = item.get("trend", [])
         recent, previous = trend[-5:], trend[-10:-5]
         recent_rate = sum(1 for event in recent if event["success"]) / len(recent) if recent else success_rate
         previous_rate = sum(1 for event in previous if event["success"]) / len(previous) if previous else success_rate
         sharp_drop = len(recent) == 5 and len(previous) == 5 and previous_rate - recent_rate >= 0.20
-        if failure_rate < warning_rate and not sharp_drop and success_rate >= auto_success_floor:
+        if failure_rate < warning_rate and not sharp_drop and overall_success_rate >= auto_success_floor:
             continue
 
         auto_action = None
-        if _monitor_mode == "automatic" and success_rate < auto_success_floor and item["enabled"]:
+        if _monitor_mode == "automatic" and overall_success_rate < auto_success_floor and item["enabled"]:
             auto_action = _disable_flag_automatically(
-                item["key"], f"Success rate {success_rate:.0%} fell below the {auto_success_floor:.0%} safety floor."
+                item["key"], f"Overall dashboard success rate {overall_success_rate:.0%} fell below the {auto_success_floor:.0%} safety floor."
             )
             if auto_action.get("success") and auto_action.get("changed"):
                 item["enabled"] = False
@@ -548,13 +549,15 @@ def monitor_anomalies():
         alerts.append({
             "feature_name": item["label"], "flag_name": item["key"],
             "events": monitored_events, "failures": monitored_failures,
-            "success_rate": round(success_rate * 100, 1), "failure_rate": round(failure_rate * 100, 1),
-            "baseline": baseline, "severity": "critical" if success_rate < auto_success_floor else "warning",
+            "success_rate": round(overall_success_rate * 100, 1),
+            "active_success_rate": round(active_success_rate * 100, 1),
+            "failure_rate": round(failure_rate * 100, 1),
+            "baseline": baseline, "severity": "critical" if overall_success_rate < auto_success_floor else "warning",
             "sharp_drop": sharp_drop, "error_codes": item["error_codes"],
             "simulated_data": item["simulated_data"], "mode": _monitor_mode,
             "enabled": item["enabled"], "automatic_action": auto_action, "ai_report": report,
             "message": f"{item['label']} shows a sharp success-rate decrease." if sharp_drop
-                       else f"{item['label']} has a {success_rate * 100:.1f}% success rate across {monitored_events} active-version events.",
+                       else f"{item['label']} overall success is {overall_success_rate * 100:.1f}%; active-version success is {active_success_rate * 100:.1f}% across {monitored_events} events.",
         })
     return jsonify({
         "status": "alert" if alerts else ("insufficient_data" if insufficient else "healthy"),
