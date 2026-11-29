@@ -36,7 +36,7 @@
       <div class="mode-control"><span>MONITOR MODE</span><div class="mode-switch" role="group" aria-label="Monitor mode"><button id="manualMode" class="mode-option active" onclick="setMonitorMode('manual')">Manual</button><button id="automaticMode" class="mode-option" onclick="setMonitorMode('automatic')">Automatic</button></div></div>
     </div>
     <div class="benchmark-strip">
-      <div><span>MINIMUM SAMPLE</span><strong id="minimumEvents">5 events</strong></div>
+      <div><span>SAMPLE REQUIREMENT</span><strong id="minimumEvents">5 events</strong></div>
       <div><span>ALERT WHEN FAILURES REACH</span><strong id="warningBenchmark">35%</strong></div>
       <div><span>AUTO-DISABLE AT</span><strong id="autoBenchmark">60%</strong></div>
       <p id="modeDescription">Manual mode: AI investigates and asks for approval before switching a feature OFF.</p>
@@ -58,7 +58,7 @@
     </div>
     <form class="chat-input-row" onsubmit="sendChat(event)"><input id="chatInput" type="text" maxlength="300" placeholder="Ask about feature performance…" autocomplete="off"><button class="primary-button" type="submit">Send</button></form>
   </section>
-  <p class="dashboard-footnote">Demo telemetry is labelled when simulated. Automatic actions only affect the three allowlisted feature flags.</p>
+  
 </main>
 <script src="/static/app.js"></script>
 </body></html>
