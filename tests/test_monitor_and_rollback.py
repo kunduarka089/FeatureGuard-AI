@@ -249,3 +249,30 @@ def test_demo_only_flags_cannot_be_enabled(client, monkeypatch):
     for flag in ("ai_recommendations", "product_filters"):
         response = client.post("/api/features/toggle", json={"flag_name": flag, "enabled": True})
         assert response.status_code == 403
+
+
+def test_demo_metrics_have_exact_compact_targets(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": False},
+    ])
+    data = client.get("/api/features").json
+    assert data["overview"]["events_collected"] == 30
+    metrics = {item["key"]: item for item in data["features"]}
+    assert metrics["new_checkout"]["success_rate"] == 88.9
+    assert metrics["ai_recommendations"]["success_rate"] == 76.2
+    monitor = client.get("/api/monitor/anomalies").json
+    assert monitor["thresholds"]["minimum_events"] == 5
+    assert monitor["thresholds"]["automatic_disable_success_rate"] == 0.5
+
+
+def test_demo_only_flags_cannot_be_enabled(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": False},
+    ])
+    for flag in ("ai_recommendations", "product_filters"):
+        response = client.post("/api/features/toggle", json={"flag_name": flag, "enabled": True})
+        assert response.status_code == 403
