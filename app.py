@@ -424,6 +424,9 @@ def monitor_anomalies():
                 },
             })
 
+        baseline = None
+        if item["key"] == "new_checkout" and item["enabled"]:
+            baseline = _checkout_regression()["versions"]["v1.0"]
         alerts.append({
             "feature_name": item["label"],
             "flag_name": item["key"],
@@ -431,6 +434,7 @@ def monitor_anomalies():
             "failures": item["failures"],
             "success_rate": item["success_rate"],
             "failure_rate": item["failure_rate"],
+            "baseline": baseline,
             "severity": "critical" if failure_rate >= automatic_rate else "warning",
             "error_codes": item["error_codes"],
             "simulated_data": item["simulated_data"],
