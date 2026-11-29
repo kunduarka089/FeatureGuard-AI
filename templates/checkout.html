@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Confirm your order — Northstar</title><link rel="stylesheet" href="/static/shop.css">
+</head>
+<body>
+<header class="top"><a class="wordmark" href="/shop">northstar<span>.</span></a><nav><a href="/shop#products">Continue shopping</a></nav><span class="cart">Secure checkout</span></header>
+<main class="confirm-page">
+<section class="confirm-intro"><p class="eyebrow">CHECKOUT · VERSION 1.0</p><h1>One last step.</h1><p>Review your bag and confirm your demo order.</p></section>
+<section class="confirm-panel">
+<div class="confirm-items"><h2>Your order</h2><div id="orderItems"><p>Loading your bag…</p></div><div class="confirm-total"><span>Total</span><strong id="orderTotal">$0.00</strong></div></div>
+<div class="confirm-actions"><p>Your order will be confirmed using the stable checkout experience.</p><button class="dark-btn" id="confirmButton" onclick="confirmOrder()">Confirm order</button><a href="/shop" class="back-link">← Back to store</a></div>
+</section>
+</main>
+<div class="modal-backdrop" id="noticeModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-close" onclick="closePopup()" aria-label="Close">×</button><p class="eyebrow">NORTHSTAR</p><h2 id="modalTitle">Notice</h2><p id="modalMessage"></p><div class="modal-actions"><button class="dark-btn" id="modalButton" onclick="closePopup()">Okay</button></div></section></div>
+<script src="/static/checkout.js"></script>
+</body></html>
