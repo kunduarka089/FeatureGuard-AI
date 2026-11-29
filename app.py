@@ -4,13 +4,15 @@ import time
 import threading
 from flask import Flask, request, jsonify, render_template, redirect
 from dotenv import load_dotenv
+
+load_dotenv()
+
 from featureguard.database import init_db, save_event, recent_events, event_summary, seed_events_once, database_backend
 from featureguard.ai import analyse_events
 from featureguard.flagsmith_client import (
     FlagsmithError, list_feature_states, set_feature_enabled
 )
 
-load_dotenv()
 app = Flask(__name__)
 init_db()
 
