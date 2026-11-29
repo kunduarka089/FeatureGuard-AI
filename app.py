@@ -2,9 +2,9 @@ import os
 import secrets
 import time
 import threading
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, render_template, redirect
 from dotenv import load_dotenv
-from featureguard.database import init_db, save_event, recent_events, event_summary
+from featureguard.database import init_db, save_event, recent_events, event_summary, seed_events_once, database_backend
 from featureguard.ai import analyse_events
 from featureguard.flagsmith_client import (
     FlagsmithError, list_feature_states, set_feature_enabled
@@ -31,7 +31,7 @@ _ai_reports = {}
 
 def _checkout_regression():
     """Summarise version-tagged checkout events without treating correlation as proof."""
-    events = recent_events(1000)
+    events = recent_events(10000)
     checkout = [
         event for event in events
         if event.get("feature_name") == "checkout"
@@ -96,59 +96,79 @@ def _allowed_rollback_flags():
 
 
 def _ensure_demo_feature_data():
-    """Seed one clearly labelled synthetic feature dataset; leave product_filters empty."""
-    existing = recent_events(2000)
-    if any(
-        event["feature_name"] == "ai_recommendations"
-        and event.get("metadata", {}).get("source") == "featureguard_demo_seed"
-        for event in existing
-    ):
-        return
-    # Intentionally poor sample telemetry for the demo: 3/12 successful.
-    outcomes = [True, False, False, False, True, False, False, True, False, False, False, False]
-    for index, success in enumerate(outcomes, start=1):
-        save_event(
-            event_name="recommendation_shown" if success else "recommendation_error",
-            feature_name="ai_recommendations",
-            success=success,
-            value=1 if success else 0,
-            metadata={
+    """Create large, reproducible demo history once in persistent storage."""
+    import random
+    rng = random.Random(20261129)
+    seeded = []
+    # Large known-good checkout v1.0 history: all of these are successful.
+    for index in range(1, 1201):
+        seeded.append({
+            "event_name": "checkout_completed",
+            "feature_name": "checkout",
+            "success": True,
+            "value": round(rng.uniform(24, 180), 2),
+            "metadata": {
                 "source": "featureguard_demo_seed",
+                "seed_dataset": "checkout_v1_baseline",
                 "simulated": True,
-                "sample": "intentionally_poor_demo_data",
-                "error_code": None if success else "RECOMMENDATION_TIMEOUT",
+                "feature_version": "v1.0",
+                "release_id": "checkout-release-1.0",
                 "attempt": index,
             },
-        )
+        })
+    # Large, reproducible random-looking recommendation telemetry with healthy
+    # performance. The feature itself remains OFF; historical data stays visible.
+    error_codes = ["RECOMMENDATION_TIMEOUT", "MODEL_FALLBACK", "EMPTY_RESULT"]
+    for index in range(1, 1501):
+        success = rng.random() < 0.94
+        seeded.append({
+            "event_name": "recommendation_shown" if success else "recommendation_error",
+            "feature_name": "ai_recommendations",
+            "success": success,
+            "value": 1 if success else 0,
+            "metadata": {
+                "source": "featureguard_demo_seed",
+                "seed_dataset": "recommendations_random_sample",
+                "simulated": True,
+                "error_code": None if success else rng.choice(error_codes),
+                "attempt": index,
+            },
+        })
+    return seed_events_once("featureguard_demo_history_v2", seeded)
 
 
 def _feature_metrics():
     flags = list_feature_states()
     by_name = {flag["name"]: flag for flag in flags}
-    events = list(reversed(recent_events(1000)))
+    events = list(reversed(recent_events(10000)))
     metrics = []
     for definition in DASHBOARD_FEATURES:
         state = by_name.get(definition["key"])
         if state is None:
             continue
         rows = [event for event in events if event["feature_name"] == definition["event_key"]]
+        active_rows = rows
+        active_version = None
         if definition["key"] == "new_checkout":
             active_version = "v2.0" if state["enabled"] else "v1.0"
-            rows = [
+            active_rows = [
                 event for event in rows
                 if event.get("metadata", {}).get("feature_version") == active_version
             ]
         successes = sum(1 for event in rows if event["success"])
         failures = len(rows) - successes
-        rate = round(successes / len(rows) * 100, 1) if rows else None
+        active_successes = sum(1 for event in active_rows if event["success"])
+        active_failures = len(active_rows) - active_successes
+        active_rate = round(active_successes / len(active_rows) * 100, 1) if active_rows else None
         trend = [
             {
                 "id": event["id"],
                 "success": event["success"],
                 "created_at": str(event["created_at"]),
                 "event_name": event["event_name"],
+                "feature_version": event.get("metadata", {}).get("feature_version"),
             }
-            for event in rows[-20:]
+            for event in rows[-30:]
         ]
         error_codes = {}
         for event in rows:
@@ -158,11 +178,15 @@ def _feature_metrics():
         metrics.append({
             **definition,
             "enabled": bool(state["enabled"]),
+            "active_version": active_version,
             "events": len(rows),
             "successes": successes,
             "failures": failures,
-            "success_rate": rate,
-            "failure_rate": round(failures / len(rows) * 100, 1) if rows else None,
+            "active_events": len(active_rows),
+            "active_successes": active_successes,
+            "active_failures": active_failures,
+            "success_rate": active_rate if definition["key"] == "new_checkout" else (round(successes / len(rows) * 100, 1) if rows else None),
+            "failure_rate": round(active_failures / len(active_rows) * 100, 1) if active_rows else None,
             "average_value": round(sum(float(e["value"]) for e in rows) / len(rows), 2) if rows else None,
             "last_event": trend[-1]["created_at"] if trend else None,
             "trend": trend,
@@ -199,7 +223,7 @@ def get_dashboard_features():
     try:
         _ensure_demo_feature_data()
         metrics = _feature_metrics()
-        events = recent_events(1000)
+        events = recent_events(10000)
         app_events = [event for event in events if event["feature_name"] in {f["event_key"] for f in DASHBOARD_FEATURES}]
         successes = sum(1 for event in app_events if event["success"])
         flags_on = sum(1 for item in metrics if item["enabled"])
@@ -312,9 +336,94 @@ def shop():
     return render_template("shop.html")
 
 
+@app.get("/checkout/confirm")
+def checkout_confirm():
+    try:
+        flag = next((f for f in list_feature_states() if f["name"] == "new_checkout"), None)
+        if flag is None or flag["enabled"]:
+            return redirect("/shop")
+    except FlagsmithError:
+        return redirect("/shop")
+    return render_template("checkout.html")
+
+
+@app.post("/api/checkout/attempt")
+def checkout_attempt():
+    """Record a failed attempt only when a real visitor clicks checkout on v2.0."""
+    try:
+        flag = next((f for f in list_feature_states() if f["name"] == "new_checkout"), None)
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
+    if flag is None:
+        return jsonify({"error": "Checkout feature flag is unavailable."}), 503
+    if flag["enabled"]:
+        save_event(
+            event_name="checkout_failed",
+            feature_name="checkout",
+            success=False,
+            value=1,
+            metadata={
+                "source": "real_storefront_interaction",
+                "feature_version": "v2.0",
+                "release_id": "checkout-release-2.0",
+                "simulated": False,
+                "error_code": "CHECKOUT_VALIDATION_ERROR",
+            },
+        )
+        return jsonify({
+            "allowed": False,
+            "version": "v2.0",
+            "error": "We couldn't complete your order. The new checkout is experiencing a validation problem. Please try again later.",
+        }), 409
+    return jsonify({"allowed": True, "version": "v1.0", "redirect": "/checkout/confirm"})
+
+
+@app.post("/api/checkout/confirm")
+def confirm_checkout():
+    data = request.get_json(silent=True) or {}
+    items = data.get("items", [])
+    if not isinstance(items, list) or not items or len(items) > 30:
+        return jsonify({"error": "Your bag is empty or invalid. Please return to the store."}), 400
+    try:
+        flag = next((f for f in list_feature_states() if f["name"] == "new_checkout"), None)
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
+    if flag is None:
+        return jsonify({"error": "Checkout feature flag is unavailable."}), 503
+    if flag["enabled"]:
+        save_event(
+            event_name="checkout_failed",
+            feature_name="checkout",
+            success=False,
+            value=1,
+            metadata={
+                "source": "real_storefront_interaction",
+                "feature_version": "v2.0",
+                "release_id": "checkout-release-2.0",
+                "simulated": False,
+                "error_code": "CHECKOUT_VALIDATION_ERROR",
+            },
+        )
+        return jsonify({"error": "The new checkout failed validation. Your order was not placed."}), 409
+    save_event(
+        event_name="checkout_completed",
+        feature_name="checkout",
+        success=True,
+        value=1,
+        metadata={
+            "source": "real_storefront_interaction",
+            "feature_version": "v1.0",
+            "release_id": "checkout-release-1.0",
+            "simulated": False,
+            "cart_items": len(items),
+        },
+    )
+    return jsonify({"success": True, "message": "Congratulations! Your demo order has been confirmed."})
+
+
 @app.get("/api/health")
 def health():
-    return jsonify({"status": "ok", "service": "FeatureGuard AI"})
+    return jsonify({"status": "ok", "service": "FeatureGuard AI", "database": database_backend()})
 
 
 @app.post("/api/events")
@@ -394,10 +503,12 @@ def monitor_anomalies():
     alerts, insufficient = [], []
 
     for item in metrics:
-        if item["events"] < minimum:
-            insufficient.append({"feature_name": item["label"], "events": item["events"], "minimum_events": minimum})
+        monitored_events = item.get("active_events", item["events"])
+        monitored_failures = item.get("active_failures", item["failures"])
+        if monitored_events < minimum:
+            insufficient.append({"feature_name": item["label"], "events": monitored_events, "minimum_events": minimum})
             continue
-        failure_rate = (item["failure_rate"] or 0) / 100
+        failure_rate = (monitored_failures / monitored_events) if monitored_events else 0
         if failure_rate < warning_rate:
             continue
 
@@ -434,8 +545,8 @@ def monitor_anomalies():
         alerts.append({
             "feature_name": item["label"],
             "flag_name": item["key"],
-            "events": item["events"],
-            "failures": item["failures"],
+            "events": monitored_events,
+            "failures": monitored_failures,
             "success_rate": item["success_rate"],
             "failure_rate": item["failure_rate"],
             "baseline": baseline,
@@ -446,7 +557,7 @@ def monitor_anomalies():
             "enabled": item["enabled"],
             "automatic_action": auto_action,
             "ai_report": report,
-            "message": f"{item['label']} has a {item['failure_rate']:.1f}% failure rate across {item['events']} events.",
+            "message": f"{item['label']} has a {failure_rate * 100:.1f}% failure rate across {monitored_events} active-version events.",
         })
 
     return jsonify({
@@ -466,68 +577,6 @@ def monitor_anomalies():
             if alerts else "All monitored features are within the configured benchmark."
         ),
     })
-
-
-@app.post("/api/demo/deploy-v2")
-def demo_deploy_v2():
-    """Demo release: turn on the Flagsmith selector that routes checkout to v2.0."""
-    try:
-        current = next((f for f in list_feature_states() if f["name"] == "new_checkout"), None)
-        if current is None:
-            return jsonify({"error": "The new_checkout selector was not found."}), 404
-        updated = current if current["enabled"] else set_feature_enabled("new_checkout", True)
-    except FlagsmithError as exc:
-        return jsonify({"error": str(exc)}), 502
-    return jsonify({
-        "success": True,
-        "version": "v2.0",
-        "flag": updated,
-        "message": "Checkout v2.0 is now selected by Flagsmith. Generate test traffic to exercise the demo regression."
-    })
-
-
-@app.post("/api/demo/generate-traffic")
-def demo_generate_traffic():
-    """Create clearly-labelled, deterministic sample traffic for the hackathon demo."""
-    try:
-        flags = list_feature_states()
-    except FlagsmithError as exc:
-        return jsonify({"error": str(exc)}), 503
-    selected = next((f for f in flags if f["name"] == "new_checkout"), None)
-    if selected is None:
-        return jsonify({"error": "The new_checkout selector was not found."}), 404
-    version = "v2.0" if selected["enabled"] else "v1.0"
-    if version == "v2.0":
-        outcomes = [True, False, False, True, False, False, True, False, False, True]
-        error_code = "CHECKOUT_VALIDATION_ERROR"
-    else:
-        outcomes = [True] * 10
-        error_code = None
-    for index, success in enumerate(outcomes, start=1):
-        metadata = {
-            "source": "featureguard_demo_traffic",
-            "feature_version": version,
-            "release_id": "checkout-release-2.0" if version == "v2.0" else "checkout-release-1.0",
-            "simulated": True,
-            "attempt": index,
-        }
-        if not success:
-            metadata["error_code"] = error_code
-        save_event(
-            event_name="checkout_completed" if success else "checkout_failed",
-            feature_name="checkout",
-            success=success,
-            value=1,
-            metadata=metadata,
-        )
-    return jsonify({
-        "success": True,
-        "version": version,
-        "events_created": len(outcomes),
-        "failures": sum(1 for outcome in outcomes if not outcome),
-        "simulated": True,
-        "message": f"Recorded 10 clearly labelled demo checkout attempts for {version}."
-    }), 201
 
 
 @app.get("/api/flagsmith/flags")
