@@ -127,6 +127,12 @@ def _feature_metrics():
         if state is None:
             continue
         rows = [event for event in events if event["feature_name"] == definition["event_key"]]
+        if definition["key"] == "new_checkout":
+            active_version = "v2.0" if state["enabled"] else "v1.0"
+            rows = [
+                event for event in rows
+                if event.get("metadata", {}).get("feature_version") == active_version
+            ]
         successes = sum(1 for event in rows if event["success"])
         failures = len(rows) - successes
         rate = round(successes / len(rows) * 100, 1) if rows else None
