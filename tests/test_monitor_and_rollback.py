@@ -224,32 +224,6 @@ def test_automatic_mode_disables_flags_past_the_severe_benchmark(client, monkeyp
     app_module._monitor_mode = "manual"
 
 
-def test_demo_metrics_have_exact_compact_targets(client, monkeypatch):
-    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
-        {"name": "new_checkout", "enabled": False},
-        {"name": "ai_recommendations", "enabled": False},
-        {"name": "product_filters", "enabled": False},
-    ])
-    data = client.get("/api/features").json
-    assert data["overview"]["events_collected"] == 30
-    metrics = {item["key"]: item for item in data["features"]}
-    assert metrics["new_checkout"]["success_rate"] == 88.9
-    assert metrics["ai_recommendations"]["success_rate"] == 76.2
-    monitor = client.get("/api/monitor/anomalies").json
-    assert monitor["thresholds"]["minimum_events"] == 5
-    assert monitor["thresholds"]["automatic_disable_success_rate"] == 0.5
-
-
-def test_demo_only_flags_cannot_be_enabled(client, monkeypatch):
-    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
-        {"name": "new_checkout", "enabled": False},
-        {"name": "ai_recommendations", "enabled": False},
-        {"name": "product_filters", "enabled": False},
-    ])
-    for flag in ("ai_recommendations", "product_filters"):
-        response = client.post("/api/features/toggle", json={"flag_name": flag, "enabled": True})
-        assert response.status_code == 403
-
 
 def test_demo_metrics_have_exact_compact_targets(client, monkeypatch):
     monkeypatch.setattr(app_module, "list_feature_states", lambda: [
@@ -276,6 +250,25 @@ def test_demo_only_flags_cannot_be_enabled(client, monkeypatch):
     for flag in ("ai_recommendations", "product_filters"):
         response = client.post("/api/features/toggle", json={"flag_name": flag, "enabled": True})
         assert response.status_code == 403
+
+
+def test_monitor_handles_exactly_five_samples_without_previous_window(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": False},
+    ])
+    for index in range(5):
+        response = client.post("/api/events", json={
+            "event_name": f"filter_sample_{index}",
+            "feature_name": "product_filters",
+            "success": True,
+        })
+        assert response.status_code == 201
+
+    response = client.get("/api/monitor/anomalies")
+    assert response.status_code == 200
+    assert response.json["status"] in {"healthy", "insufficient_data"}
 
 
 def test_automatic_checkout_uses_dashboard_success_rate_for_shutoff(client, monkeypatch):
