@@ -1,6 +1,7 @@
 let dashboardFeatures=[];
 let monitorMode='manual';
 let monitorBusy=false;
+const shownAiReports=new Set();
 const featureIcons={new_checkout:'▣',ai_recommendations:'✦',product_filters:'⌕'};
 
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
