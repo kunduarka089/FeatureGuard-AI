@@ -17,6 +17,15 @@ init_db()
 _pending_rollbacks = {}
 APPROVAL_TTL_SECONDS = 300
 
+# The dashboard intentionally exposes three flags: checkout plus two demo flags.
+DASHBOARD_FEATURES = [
+    {"key": "new_checkout", "event_key": "checkout", "label": "Checkout", "description": "Customer checkout flow", "kind": "release"},
+    {"key": "ai_recommendations", "event_key": "ai_recommendations", "label": "AI recommendations", "description": "Personalised product suggestions", "kind": "demo"},
+    {"key": "product_filters", "event_key": "product_filters", "label": "Product filters", "description": "Product discovery filters", "kind": "empty"},
+]
+_monitor_mode = "manual"
+_ai_triggered_counts = {}
+
 
 def _checkout_regression():
     """Summarise version-tagged checkout events without treating correlation as proof."""
@@ -78,8 +87,171 @@ def _checkout_regression():
 
 
 def _allowed_rollback_flags():
-    raw = os.getenv("ROLLBACK_ALLOWED_FLAGS", "new_checkout")
+    raw = os.getenv("ROLLBACK_ALLOWED_FLAGS", "new_checkout,ai_recommendations,product_filters")
     return {name.strip() for name in raw.split(",") if name.strip()}
+
+
+
+
+def _ensure_demo_feature_data():
+    """Seed one clearly labelled synthetic feature dataset; leave product_filters empty."""
+    existing = recent_events(2000)
+    if any(event["feature_name"] == "ai_recommendations" for event in existing):
+        return
+    # Intentionally poor sample telemetry for the demo: 3/12 successful.
+    outcomes = [True, False, False, False, True, False, False, True, False, False, False, False]
+    for index, success in enumerate(outcomes, start=1):
+        save_event(
+            event_name="recommendation_shown" if success else "recommendation_error",
+            feature_name="ai_recommendations",
+            success=success,
+            value=1 if success else 0,
+            metadata={
+                "source": "featureguard_demo_seed",
+                "simulated": True,
+                "sample": "intentionally_poor_demo_data",
+                "error_code": None if success else "RECOMMENDATION_TIMEOUT",
+                "attempt": index,
+            },
+        )
+
+
+def _feature_metrics():
+    flags = list_feature_states()
+    by_name = {flag["name"]: flag for flag in flags}
+    events = list(reversed(recent_events(1000)))
+    metrics = []
+    for definition in DASHBOARD_FEATURES:
+        state = by_name.get(definition["key"])
+        if state is None:
+            continue
+        rows = [event for event in events if event["feature_name"] == definition["event_key"]]
+        successes = sum(1 for event in rows if event["success"])
+        failures = len(rows) - successes
+        rate = round(successes / len(rows) * 100, 1) if rows else None
+        trend = [
+            {
+                "id": event["id"],
+                "success": event["success"],
+                "created_at": str(event["created_at"]),
+                "event_name": event["event_name"],
+            }
+            for event in rows[-20:]
+        ]
+        error_codes = {}
+        for event in rows:
+            code = event.get("metadata", {}).get("error_code")
+            if code:
+                error_codes[code] = error_codes.get(code, 0) + 1
+        metrics.append({
+            **definition,
+            "enabled": bool(state["enabled"]),
+            "events": len(rows),
+            "successes": successes,
+            "failures": failures,
+            "success_rate": rate,
+            "failure_rate": round(failures / len(rows) * 100, 1) if rows else None,
+            "average_value": round(sum(float(e["value"]) for e in rows) / len(rows), 2) if rows else None,
+            "last_event": trend[-1]["created_at"] if trend else None,
+            "trend": trend,
+            "error_codes": error_codes,
+            "simulated_data": any(e.get("metadata", {}).get("simulated") for e in rows),
+            "data_status": "empty" if not rows else "sample" if any(e.get("metadata", {}).get("source") == "featureguard_demo_seed" for e in rows) else "collected",
+        })
+    return metrics
+
+
+def _disable_flag_automatically(flag_name, reason):
+    try:
+        flags = list_feature_states()
+        current = next((flag for flag in flags if flag["name"] == flag_name), None)
+        if current is None:
+            return {"success": False, "error": "Feature flag not found."}
+        if not current["enabled"]:
+            return {"success": True, "changed": False, "message": "Feature was already OFF."}
+        updated = set_feature_enabled(flag_name, False)
+        save_event(
+            event_name="automatic_feature_disabled",
+            feature_name="featureguard",
+            success=True,
+            value=1,
+            metadata={"flag": flag_name, "reason": reason, "mode": "automatic"},
+        )
+        return {"success": True, "changed": True, "feature": updated, "message": "Feature automatically switched OFF."}
+    except FlagsmithError as exc:
+        return {"success": False, "error": str(exc)}
+
+
+@app.get("/api/features")
+def get_dashboard_features():
+    try:
+        _ensure_demo_feature_data()
+        metrics = _feature_metrics()
+        events = recent_events(1000)
+        app_events = [event for event in events if event["feature_name"] in {f["event_key"] for f in DASHBOARD_FEATURES}]
+        successes = sum(1 for event in app_events if event["success"])
+        flags_on = sum(1 for item in metrics if item["enabled"])
+        return jsonify({
+            "features": metrics,
+            "overview": {
+                "events_collected": len(app_events),
+                "flags": len(metrics),
+                "flags_on": flags_on,
+                "success_rate": round(successes / len(app_events) * 100, 1) if app_events else None,
+                "total_successes": successes,
+                "total_failures": len(app_events) - successes,
+            },
+            "mode": _monitor_mode,
+            "thresholds": {
+                "minimum_events": int(os.getenv("ANOMALY_MIN_EVENTS", "5")),
+                "warning_failure_rate": float(os.getenv("ANOMALY_FAILURE_RATE", "0.35")),
+                "automatic_disable_failure_rate": float(os.getenv("AUTO_DISABLE_FAILURE_RATE", "0.60")),
+            },
+        })
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.post("/api/features/toggle")
+def toggle_dashboard_feature():
+    data = request.get_json(silent=True) or {}
+    flag_name = str(data.get("flag_name", "")).strip()
+    enabled = data.get("enabled")
+    allowed = {item["key"] for item in DASHBOARD_FEATURES}
+    if flag_name not in allowed or not isinstance(enabled, bool):
+        return jsonify({"error": "Choose one of the three dashboard flags and provide an ON/OFF state."}), 400
+    try:
+        current = next((flag for flag in list_feature_states() if flag["name"] == flag_name), None)
+        if current is None:
+            return jsonify({"error": "Feature flag not found in this Flagsmith environment."}), 404
+        if current["enabled"] == enabled:
+            return jsonify({"success": True, "feature": current, "message": "Feature is already in that state."})
+        updated = set_feature_enabled(flag_name, enabled)
+        return jsonify({"success": True, "feature": updated, "message": f"{flag_name} switched {'ON' if enabled else 'OFF'}."})
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
+@app.route("/api/monitor/mode", methods=["GET", "POST"])
+def monitor_mode():
+    global _monitor_mode
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        mode = str(data.get("mode", "")).lower()
+        if mode not in {"manual", "automatic"}:
+            return jsonify({"error": "Mode must be manual or automatic."}), 400
+        _monitor_mode = mode
+    return jsonify({"mode": _monitor_mode})
+
+
+@app.post("/api/rollback/reject")
+def reject_rollback():
+    data = request.get_json(silent=True) or {}
+    approval_id = str(data.get("approval_id", ""))
+    pending = _pending_rollbacks.pop(approval_id, None)
+    if not pending or pending["expires_at"] < time.time():
+        return jsonify({"error": "Recommendation is missing, expired, or already handled."}), 400
+    return jsonify({"success": True, "message": "Recommendation rejected. No feature flag was changed."})
 
 
 @app.get("/")
@@ -141,64 +313,81 @@ def ai_analyse():
 
 @app.get("/api/monitor/anomalies")
 def monitor_anomalies():
-    """Detect checkout-version regressions plus generic feature failure spikes."""
-    min_events = max(3, int(os.getenv("ANOMALY_MIN_EVENTS", "3")))
-    failure_threshold = min(1.0, max(0.0, float(os.getenv("ANOMALY_FAILURE_RATE", "0.5"))))
-    regression = _checkout_regression()
-    alerts = []
-    v1 = regression["versions"]["v1.0"]
-    v2 = regression["versions"]["v2.0"]
-    if regression["current_version"] == "v2.0" and v2["events"] >= min_events and v2["failure_rate"] is not None and v2["failure_rate"] >= failure_threshold:
-        alerts.append({
-            "feature_name": "checkout",
-            "events": v2["events"],
-            "failures": v2["failures"],
-            "failure_rate": v2["failure_rate"],
-            "severity": "high" if v2["failure_rate"] >= 0.8 else "warning",
-            "message": (
-                f"Checkout v2.0 has {v2['failures']} failures in {v2['events']} attempts "
-                f"({round(v2['failure_rate'] * 100)}%)."
-            ),
-            "baseline": v1,
-            "current_version": "v2.0",
-            "error_codes": regression["v2_error_codes"],
-            "release_id": regression["release_id"],
-            "simulated_data": regression["simulated_data"],
-        })
-    features = event_summary()
-    insufficient = []
-    for item in features:
-        if item["feature_name"] in {"checkout", "new_checkout"}:
-            # checkout is analysed by release version; new_checkout is only its selector flag.
+    """Evaluate the three dashboard features and act only in Automatic mode."""
+    global _ai_triggered_counts
+    try:
+        _ensure_demo_feature_data()
+        metrics = _feature_metrics()
+    except FlagsmithError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+    minimum = max(5, int(os.getenv("ANOMALY_MIN_EVENTS", "5")))
+    warning_rate = min(1.0, max(0.0, float(os.getenv("ANOMALY_FAILURE_RATE", "0.35"))))
+    automatic_rate = min(1.0, max(warning_rate, float(os.getenv("AUTO_DISABLE_FAILURE_RATE", "0.60"))))
+    alerts, insufficient = [], []
+
+    for item in metrics:
+        if item["events"] < minimum:
+            insufficient.append({"feature_name": item["label"], "events": item["events"], "minimum_events": minimum})
             continue
-        if int(item["events"]) < min_events:
-            insufficient.append({
-                "feature_name": item["feature_name"],
-                "events": int(item["events"]),
-                "failures": int(item["failures"] or 0),
-                "failure_rate": float(item["failure_rate"] or 0),
+        failure_rate = (item["failure_rate"] or 0) / 100
+        if failure_rate < warning_rate:
+            continue
+
+        auto_action = None
+        if _monitor_mode == "automatic" and failure_rate >= automatic_rate and item["enabled"]:
+            auto_action = _disable_flag_automatically(
+                item["key"],
+                f"Failure rate {failure_rate:.0%} crossed automatic disable benchmark {automatic_rate:.0%}.",
+            )
+            if auto_action.get("success") and auto_action.get("changed"):
+                item["enabled"] = False
+
+        report = None
+        count_key = item["key"]
+        if _ai_triggered_counts.get(count_key) != item["events"]:
+            _ai_triggered_counts[count_key] = item["events"]
+            report = analyse_events({
+                "triggered_feature": item,
+                "feature_metrics": metrics,
+                "monitor_mode": _monitor_mode,
+                "thresholds": {
+                    "warning_failure_rate": warning_rate,
+                    "automatic_disable_failure_rate": automatic_rate,
+                    "minimum_events": minimum,
+                },
             })
-        elif float(item["failure_rate"] or 0) >= failure_threshold:
-            alerts.append({
-                "feature_name": item["feature_name"],
-                "events": int(item["events"]),
-                "failures": int(item["failures"] or 0),
-                "failure_rate": float(item["failure_rate"] or 0),
-                "severity": "high" if float(item["failure_rate"] or 0) >= 0.8 else "warning",
-                "message": f"{item['failures']} of {item['events']} events failed ({round(float(item['failure_rate']) * 100)}%).",
-            })
+
+        alerts.append({
+            "feature_name": item["label"],
+            "flag_name": item["key"],
+            "events": item["events"],
+            "failures": item["failures"],
+            "success_rate": item["success_rate"],
+            "failure_rate": item["failure_rate"],
+            "severity": "critical" if failure_rate >= automatic_rate else "warning",
+            "error_codes": item["error_codes"],
+            "simulated_data": item["simulated_data"],
+            "mode": _monitor_mode,
+            "automatic_action": auto_action,
+            "ai_report": report,
+            "message": f"{item['label']} has a {item['failure_rate']:.1f}% failure rate across {item['events']} events.",
+        })
+
     return jsonify({
         "status": "alert" if alerts else ("insufficient_data" if insufficient else "healthy"),
-        "thresholds": {"minimum_events": min_events, "failure_rate": failure_threshold},
+        "mode": _monitor_mode,
+        "thresholds": {
+            "minimum_events": minimum,
+            "warning_failure_rate": warning_rate,
+            "automatic_disable_failure_rate": automatic_rate,
+        },
         "alerts": alerts,
         "insufficient_data": insufficient,
-        "checkout_regression": regression,
+        "features": metrics,
         "message": (
-            "Potential feature regression detected. Compare versions and investigate; correlation is not proof of cause."
-            if alerts else
-            "Not enough events yet to assess every feature reliably."
-            if insufficient else
-            "No feature crossed the configured failure threshold."
+            f"{len(alerts)} feature performance alert(s) detected."
+            if alerts else "All monitored features are within the configured benchmark."
         ),
     })
 
