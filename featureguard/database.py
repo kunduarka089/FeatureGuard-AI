@@ -274,3 +274,51 @@ def cleanup_legacy_recommendation_demo_once():
             removed = cur.rowcount
         db.commit()
         return removed
+
+
+def reset_compact_demo_history_once():
+    """Clear prior compact demo samples once so the v4 baseline starts clean."""
+    with connect() as db:
+        if DATABASE_URL:
+            cur = db.cursor()
+            cur.execute(
+                "INSERT INTO demo_seed_keys(seed_key) VALUES(%s) ON CONFLICT(seed_key) DO NOTHING RETURNING seed_key",
+                ("reset_compact_demo_history_v4",)
+            )
+            if not cur.fetchone():
+                db.commit()
+                return 0
+            cur.execute("""
+                DELETE FROM events
+                WHERE (
+                    feature_name = 'checkout'
+                    AND metadata::jsonb ->> 'source' IN ('featureguard_demo_seed', 'real_storefront_interaction')
+                    AND metadata::jsonb ->> 'feature_version' IN ('v1.0', 'v2.0')
+                ) OR (
+                    feature_name = 'ai_recommendations'
+                    AND metadata::jsonb ->> 'source' = 'featureguard_demo_seed'
+                )
+            """)
+            removed = cur.rowcount
+        else:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO demo_seed_keys(seed_key) VALUES(?)",
+                ("reset_compact_demo_history_v4",)
+            )
+            if cur.rowcount == 0:
+                db.commit()
+                return 0
+            cur = db.execute("""
+                DELETE FROM events
+                WHERE (
+                    feature_name = 'checkout'
+                    AND json_extract(metadata, '$.source') IN ('featureguard_demo_seed', 'real_storefront_interaction')
+                    AND json_extract(metadata, '$.feature_version') IN ('v1.0', 'v2.0')
+                ) OR (
+                    feature_name = 'ai_recommendations'
+                    AND json_extract(metadata, '$.source') = 'featureguard_demo_seed'
+                )
+            """)
+            removed = cur.rowcount
+        db.commit()
+        return removed
