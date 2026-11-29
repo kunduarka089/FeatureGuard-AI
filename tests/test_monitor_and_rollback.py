@@ -173,3 +173,35 @@ def test_monitor_mode_can_switch_between_manual_and_automatic(client):
     invalid = client.post("/api/monitor/mode", json={"mode": "turbo"})
     assert invalid.status_code == 400
     app_module._monitor_mode = "manual"
+
+
+def test_automatic_mode_disables_flags_past_the_severe_benchmark(client, monkeypatch):
+    state = {
+        "new_checkout": False,
+        "ai_recommendations": True,
+        "product_filters": True,
+    }
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": name, "enabled": enabled}
+        for name, enabled in state.items()
+    ])
+    def set_flag(name, enabled):
+        state[name] = enabled
+        return {"name": name, "enabled": enabled}
+    monkeypatch.setattr(app_module, "set_feature_enabled", set_flag)
+    app_module._monitor_mode = "automatic"
+
+    for index in range(10):
+        client.post("/api/events", json={
+            "event_name": f"filter_attempt_{index}",
+            "feature_name": "product_filters",
+            "success": index < 3,
+        })
+
+    response = client.get("/api/monitor/anomalies")
+    assert response.status_code == 200
+    assert state["ai_recommendations"] is False
+    assert state["product_filters"] is False
+    alerts = {item["flag_name"]: item for item in response.json["alerts"]}
+    assert alerts["product_filters"]["automatic_action"]["changed"] is True
+    app_module._monitor_mode = "manual"
