@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from featureguard.database import init_db, save_event, recent_events, event_summary, seed_events_once, database_backend
+from featureguard.database import init_db, save_event, recent_events, event_summary, seed_events_once, database_backend, cleanup_legacy_demo_events_once
 from featureguard.ai import analyse_events
 from featureguard.flagsmith_client import (
     FlagsmithError, list_feature_states, set_feature_enabled
@@ -15,6 +15,7 @@ from featureguard.flagsmith_client import (
 
 app = Flask(__name__)
 init_db()
+cleanup_legacy_demo_events_once()
 
 # Short-lived, one-time approvals. A restart safely invalidates pending approvals.
 _pending_rollbacks = {}
