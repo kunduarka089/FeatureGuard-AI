@@ -93,7 +93,7 @@ function alertCard(alert){
  const action=alert.automatic_action;
  const actionText=action?(action.success?(action.changed?'Automatic protection switched this feature OFF.':'Feature was already OFF.'):'Automatic action failed: '+escapeHtml(action.error)):'';
  return '<article class="monitor-alert-card"><div class="alert-title"><strong>'+escapeHtml(alert.feature_name)+'</strong><span class="severity">'+escapeHtml(alert.severity.toUpperCase())+'</span></div>'+
- '<p>'+escapeHtml(alert.message)+' Success rate: '+percent(alert.success_rate)+'.</p><div class="chart-wrap">'+chartMarkup((dashboardFeatures.find(f=>f.key===alert.flag_name)||{}).trend)+'</div>'+
+ '<p>'+escapeHtml(alert.message)+' Success rate: '+percent(alert.success_rate)+'.'+(alert.baseline&&alert.baseline.events?' Known-good checkout baseline: '+Math.round((alert.baseline.successes/alert.baseline.events)*100)+'% success ('+alert.baseline.events+' events).':'')+'</p><div class="chart-wrap">'+chartMarkup((dashboardFeatures.find(f=>f.key===alert.flag_name)||{}).trend)+'</div>'+
  '<p>Error signals: '+errors+'</p>'+(actionText?'<p>'+actionText+'</p>':'')+
  (alert.simulated_data?'<div class="data-note sample">Includes simulated demo data</div>':'')+'</article>';
 }
