@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from featureguard.database import init_db, save_event, recent_events, event_summary, seed_events_once, database_backend, cleanup_legacy_demo_events_once, cleanup_previous_featureguard_demo_once, cleanup_legacy_recommendation_demo_once
+from featureguard.database import init_db, save_event, recent_events, event_summary, seed_events_once, database_backend, cleanup_legacy_demo_events_once, cleanup_previous_featureguard_demo_once, cleanup_legacy_recommendation_demo_once, reset_compact_demo_history_once
 from featureguard.ai import analyse_events
 from featureguard.flagsmith_client import (
     FlagsmithError, list_feature_states, set_feature_enabled
@@ -18,6 +18,7 @@ init_db()
 cleanup_legacy_demo_events_once()
 cleanup_previous_featureguard_demo_once()
 cleanup_legacy_recommendation_demo_once()
+reset_compact_demo_history_once()
 
 # Short-lived, one-time approvals. A restart safely invalidates pending approvals.
 _pending_rollbacks = {}
@@ -131,7 +132,7 @@ def _ensure_demo_feature_data():
                          "simulated": True, "error_code": None if success else rng.choice(error_codes),
                          "attempt": index},
         })
-    return seed_events_once("featureguard_demo_history_v3_30_events", seeded)
+    return seed_events_once("featureguard_demo_history_v4_30_events", seeded)
 
 def _feature_metrics():
     flags = list_feature_states()
