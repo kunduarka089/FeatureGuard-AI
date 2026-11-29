@@ -1,6 +1,7 @@
 import os
 import secrets
 import time
+import threading
 from flask import Flask, request, jsonify, render_template
 from dotenv import load_dotenv
 from featureguard.database import init_db, save_event, recent_events, event_summary
@@ -262,6 +263,32 @@ def reject_rollback():
         metadata={"flag": flag_name, "mode": "manual"},
     )
     return jsonify({"success": True, "message": f"Recommendation for {flag_name} rejected. No feature flag was changed."})
+
+
+_background_monitor_lock = threading.Lock()
+_background_monitor_started = False
+
+
+def _background_monitor_loop():
+    while True:
+        time.sleep(15)
+        try:
+            with app.app_context():
+                monitor_anomalies()
+        except Exception as exc:
+            app.logger.warning("Background feature monitor check failed: %s", type(exc).__name__)
+
+
+@app.before_request
+def _start_background_monitor():
+    global _background_monitor_started
+    if app.config.get("TESTING") or _background_monitor_started:
+        return
+    with _background_monitor_lock:
+        if not _background_monitor_started:
+            worker = threading.Thread(target=_background_monitor_loop, name="featureguard-monitor", daemon=True)
+            worker.start()
+            _background_monitor_started = True
 
 
 @app.get("/")
