@@ -9,7 +9,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="/">◈ FeatureGuard <span>AI</span></a>
-  <nav><a href="#features">Features</a><a href="#performance">FeatureMind</a><a href="#monitor">Monitor</a><a href="#assistant">AI assistant</a></nav>
+  <nav><a href="#features">Features & performance</a><a href="#monitor">Monitor</a><a href="#assistant">AI assistant</a></nav>
   <div class="live-status"><i></i><span id="connectionStatus">Connecting</span></div>
 </header>
 <main class="dashboard">
@@ -26,13 +26,8 @@
   </section>
 
   <section class="section-block" id="features">
-    <div class="section-heading"><div><p class="eyebrow">FEATURE CONTROLS</p><h2>Features</h2><p class="section-sub">Switch a feature ON or OFF. Changes are published through Flagsmith.</p></div><button class="quiet-button" onclick="refreshDashboard()">Refresh</button></div>
-    <div id="featureControls" class="feature-control-grid"><div class="loading-card">Loading feature flags…</div></div>
-  </section>
-
-  <section class="section-block" id="performance">
-    <div class="section-heading"><div><p class="eyebrow">FEATUREMIND</p><h2>Feature performance</h2><p class="section-sub">Each flag has its own event history, success graph and performance summary.</p></div><span class="section-chip">LIVE TELEMETRY</span></div>
-    <div id="performanceGrid" class="performance-grid"><div class="loading-card">Collecting feature performance…</div></div>
+    <div class="section-heading"><div><p class="eyebrow">FEATUREMIND</p><h2>Features & performance</h2><p class="section-sub">Each feature has its own ON/OFF switch, event history, success graph and performance summary.</p></div><button class="quiet-button" onclick="refreshDashboard()">Refresh</button></div>
+    <div id="performanceGrid" class="performance-grid"><div class="loading-card">Loading feature performance…</div></div>
   </section>
 
   <section class="section-block" id="monitor">
