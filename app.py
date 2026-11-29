@@ -456,6 +456,7 @@ def monitor_anomalies():
         "alerts": alerts,
         "insufficient_data": insufficient,
         "features": metrics,
+        "checkout_regression": _checkout_regression(),
         "message": (
             f"{len(alerts)} feature performance alert(s) detected."
             if alerts else "All monitored features are within the configured benchmark."
