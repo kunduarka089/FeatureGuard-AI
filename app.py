@@ -502,7 +502,7 @@ def monitor_anomalies():
     except FlagsmithError as exc:
         return jsonify({"error": str(exc)}), 503
 
-    minimum = 5
+    minimum = max(5, int(os.getenv("ANOMALY_MIN_EVENTS", "5")))
     warning_rate = min(1.0, max(0.0, float(os.getenv("ANOMALY_FAILURE_RATE", "0.35"))))
     auto_success_floor = min(1.0, max(0.0, float(os.getenv("AUTO_DISABLE_SUCCESS_RATE", "0.50"))))
     alerts, insufficient = [], []
