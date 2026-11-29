@@ -42,7 +42,62 @@ def init_db():
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+        if DATABASE_URL:
+            db.cursor().execute("""
+                CREATE TABLE IF NOT EXISTS demo_seed_keys (
+                    seed_key TEXT PRIMARY KEY,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+        else:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS demo_seed_keys (
+                    seed_key TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
         db.commit()
+
+def database_backend():
+    return "postgresql" if DATABASE_URL else "sqlite"
+
+def seed_events_once(seed_key, events):
+    """Insert a demo dataset exactly once, atomically and persistently."""
+    with connect() as db:
+        if DATABASE_URL:
+            cur = db.cursor()
+            cur.execute(
+                "INSERT INTO demo_seed_keys(seed_key) VALUES(%s) ON CONFLICT(seed_key) DO NOTHING RETURNING seed_key",
+                (seed_key,)
+            )
+            claimed = cur.fetchone()
+            if not claimed:
+                db.commit()
+                return False
+            cur.executemany(
+                "INSERT INTO events(event_name,feature_name,success,value,metadata) VALUES(%s,%s,%s,%s,%s)",
+                [
+                    (e["event_name"], e["feature_name"], bool(e["success"]), e["value"], json.dumps(e["metadata"]))
+                    for e in events
+                ]
+            )
+        else:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO demo_seed_keys(seed_key) VALUES(?)",
+                (seed_key,)
+            )
+            if cur.rowcount == 0:
+                db.commit()
+                return False
+            db.executemany(
+                "INSERT INTO events(event_name,feature_name,success,value,metadata) VALUES(?,?,?,?,?)",
+                [
+                    (e["event_name"], e["feature_name"], int(e["success"]), e["value"], json.dumps(e["metadata"]))
+                    for e in events
+                ]
+            )
+        db.commit()
+        return True
 
 def save_event(event_name, feature_name, success, value, metadata):
     with connect() as db:
