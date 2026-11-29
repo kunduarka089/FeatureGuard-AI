@@ -1,149 +1,186 @@
-async function loadData(){
- const [eventsRes, summaryRes]=await Promise.all([fetch('/api/events'),fetch('/api/summary')]);
- const events=await eventsRes.json(), summary=await summaryRes.json();
- document.getElementById('eventCount').textContent=events.length;
- document.getElementById('featureCount').textContent=summary.length;
- const successes=events.filter(e=>e.success).length;
- document.getElementById('successRate').textContent=events.length?Math.round(successes/events.length*100)+'%':'—';
- const target=document.getElementById('featureTable');
- if(!summary.length){target.className='empty';target.textContent='No events yet. Send a test event to begin.';return}
- target.className='';
- target.innerHTML='<table><thead><tr><th>Feature</th><th>Events</th><th>Successes</th><th>Average value</th></tr></thead><tbody>'+
- summary.map(s=>`<tr><td>${escapeHtml(s.feature_name)}</td><td>${s.events}</td><td>${s.successes||0}</td><td>${s.average_value??0}</td></tr>`).join('')+'</tbody></table>';
-}
-async function sendEvent(){
- const payload={event_name:document.getElementById('eventName').value,feature_name:document.getElementById('featureName').value,success:document.getElementById('eventSuccess').value==='true',value:1};
- const res=await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
- const data=await res.json();document.getElementById('eventMessage').textContent=res.ok?'Event recorded. ID: '+data.event_id:'Error: '+data.error;loadData();scanAnomalies();
-}
-async function analyse(){
- const target=document.getElementById('analysis');target.textContent='Analysing recorded events…';
- const res=await fetch('/api/ai/analyse',{method:'POST'});const data=await res.json();
- target.textContent=data.analysis||data.message||data.error||JSON.stringify(data,null,2);
-}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-loadData();
-scanAnomalies();
-setInterval(scanAnomalies, 30000);
+let dashboardFeatures=[];
+let monitorMode='manual';
+let monitorBusy=false;
+const featureIcons={new_checkout:'▣',ai_recommendations:'✦',product_filters:'⌕'};
 
-
-async function scanAnomalies(){
- const target=document.getElementById('anomalyResults');
- if(!target)return;
+function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function percent(value){return value===null||value===undefined?'—':Number(value).toFixed(1)+'%'}
+function chartMarkup(trend){
+ if(!trend||!trend.length)return '<div class="chart-empty">No performance data collected yet</div>';
+ const values=trend.map(item=>item.success?1:0),width=320,height=82,pad=7;
+ const points=values.map((v,i)=>{
+  const x=pad+(values.length===1?(width-2*pad)/2:i*(width-2*pad)/(values.length-1));
+  const y=height-pad-v*(height-2*pad);
+  return x.toFixed(1)+','+y.toFixed(1);
+ }).join(' ');
+ return '<svg class="sparkline" viewBox="0 0 320 82" preserveAspectRatio="none" role="img" aria-label="Success history graph">'+
+ '<line class="chart-gridline" x1="0" y1="7" x2="320" y2="7"/><line class="chart-gridline" x1="0" y1="41" x2="320" y2="41"/><line class="chart-gridline" x1="0" y1="75" x2="320" y2="75"/>'+
+ '<polyline class="chart-line" points="'+points+'"/>'+values.map((v,i)=>{const xy=points.split(' ')[i].split(',');return '<circle class="chart-point" cx="'+xy[0]+'" cy="'+xy[1]+'" r="2.8" style="fill:'+(v?'#65dfb2':'#ff8295')+'"/>'}).join('')+
+ '</svg>';
+}
+function renderOverview(overview){
+ document.getElementById('eventCount').textContent=overview.events_collected??0;
+ document.getElementById('flagCount').textContent=overview.flags??0;
+ document.getElementById('flagsOn').textContent=overview.flags_on??0;
+ document.getElementById('successRate').textContent=percent(overview.success_rate);
+ document.getElementById('failureCount').textContent=overview.total_failures??0;
+ const rate=overview.events_collected?100*(overview.total_failures/overview.events_collected):0;
+ document.getElementById('failureRate').textContent=rate.toFixed(1)+'% failure rate';
+}
+function renderFeatureControls(features){
+ const target=document.getElementById('featureControls');
+ target.innerHTML=features.map(feature=>'<article class="feature-control-card">'+
+ '<div class="feature-card-top"><div><div class="feature-icon">'+featureIcons[feature.key]+'</div><h3>'+escapeHtml(feature.label)+'</h3><p>'+escapeHtml(feature.description)+'</p></div>'+
+ '<label class="switch" title="Toggle '+escapeHtml(feature.label)+'"><input type="checkbox" '+(feature.enabled?'checked':'')+' onchange="toggleFeature(\''+escapeHtml(feature.key)+'\',this.checked,this)" aria-label="Turn '+escapeHtml(feature.label)+' '+(feature.enabled?'off':'on')+'"><span class="switch-track"></span></label></div>'+
+ '<div class="feature-state"><i class="state-dot '+(feature.enabled?'on':'')+'"></i>'+ (feature.enabled?'ENABLED':'DISABLED')+'</div></article>').join('');
+}
+function performanceCard(feature){
+ const status=feature.data_status==='empty'?'No events yet':feature.data_status==='sample'?'Synthetic sample data · intentionally poor':'Collected event data';
+ const noteClass=feature.data_status==='empty'?'empty':feature.data_status==='sample'?'sample':'';
+ return '<article class="performance-card"><div class="performance-top"><div><h3>'+escapeHtml(feature.label)+'</h3><div class="feature-subtitle">'+escapeHtml(feature.description)+'</div></div><span class="state-dot '+(feature.enabled?'on':'')+'" title="'+(feature.enabled?'Enabled':'Disabled')+'"></span></div>'+
+ '<div class="rate-number">'+percent(feature.success_rate)+' <small>success</small></div>'+
+ '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
+ '<div class="performance-stats"><div><span>EVENTS</span><strong>'+feature.events+'</strong></div><div><span>FAILURES</span><strong>'+feature.failures+'</strong></div><div><span>AVG. VALUE</span><strong>'+(feature.average_value===null?'—':feature.average_value)+'</strong></div></div>'+
+ '<div class="data-note '+noteClass+'">'+status+(feature.simulated_data?' · simulated':'')+'</div></article>';
+}
+function renderPerformance(features){
+ document.getElementById('performanceGrid').innerHTML=features.map(performanceCard).join('');
+}
+async function refreshDashboard(){
  try{
-  const res=await fetch('/api/monitor/anomalies');
-  const data=await res.json();
-  if(!res.ok)throw new Error(data.error||'Monitor request failed.');
-  if(data.alerts.length){
-   target.innerHTML='<div class="alert-list">'+data.alerts.map(a=>
-    '<article class="alert-item"><strong>'+escapeHtml(a.feature_name)+'</strong> <span class="status-pill">'+escapeHtml(a.severity.toUpperCase())+'</span><p>'+
-    escapeHtml(a.message)+'</p><small>'+a.events+' events checked · '+Math.round(a.failure_rate*100)+'% failure rate</small></article>'
-   ).join('')+'</div><p class="hint">'+escapeHtml(data.message)+'</p>';
-   const a=data.alerts.find(x=>x.feature_name==='checkout');
-   const card=document.getElementById('recommendationCard');
-   if(a&&card){
-    const base=a.baseline||{};
-    card.innerHTML='<strong>Potential checkout regression · v2.0 active</strong><p>v1.0 baseline: '+(base.events?Math.round(base.failure_rate*100)+'% failures ('+base.failures+'/'+base.events+')':'not recorded')+
-    ' · v2.0: '+Math.round(a.failure_rate*100)+'% failures ('+a.failures+'/'+a.events+').</p><p>Error signals: '+escapeHtml(Object.keys(a.error_codes||{}).join(', ')||'No error codes recorded')+
-    '. '+(a.simulated_data?'This dataset is simulated demo traffic.':'Live event data.')+'</p><p>Recommendation: investigate the release and consider restoring v1.0. This correlation does not prove the release caused the failures.</p><button class="primary" onclick="investigateRegression()">Run AI investigation</button>';
-   }
-  }else{
-   target.textContent=data.message;
-   const card=document.getElementById('recommendationCard');
-   if(card&&data.checkout_regression&&data.checkout_regression.current_version==='v1.0'){
-    const regression=data.checkout_regression;
-    const v1=regression.versions['v1.0'];
-    const v2=regression.versions['v2.0'];
-    const after=regression.post_rollback||{events:0};
-    if(after.events){
-     card.textContent='Rollback recovery check: v1.0 is active. Post-rollback traffic: '+after.events+' attempts, '+Math.round((after.failure_rate||0)*100)+'% failures. Previous v2.0 failure rate: '+Math.round((v2.failure_rate||0)*100)+'%.';
-    }else if(regression.current_version==='v1.0'&&regression.release_id){
-     card.textContent='Rollback to v1.0 is active. Record checkout attempts now to verify post-rollback recovery.';
-    }else{
-     card.textContent=v1.events?'Checkout v1.0 is active. Baseline failure rate: '+Math.round((v1.failure_rate||0)*100)+'%. Deploy v2.0 when ready.':'No checkout regression detected yet. Record baseline traffic, then deploy v2.0.';
-    }
-   }
+  const response=await fetch('/api/features',{cache:'no-store'}),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Could not load feature flags.');
+  dashboardFeatures=data.features||[];
+  renderOverview(data.overview);
+  renderFeatureControls(dashboardFeatures);
+  renderPerformance(dashboardFeatures);
+  monitorMode=data.mode||monitorMode;
+  setModeUI(monitorMode);
+  document.getElementById('minimumEvents').textContent=(data.thresholds.minimum_events||5)+' events';
+  document.getElementById('warningBenchmark').textContent=Math.round(data.thresholds.warning_failure_rate*100)+'%';
+  document.getElementById('autoBenchmark').textContent=Math.round(data.thresholds.automatic_disable_failure_rate*100)+'%';
+  document.getElementById('connectionStatus').textContent='Connected · live data';
+ }catch(error){
+  document.getElementById('connectionStatus').textContent='Connection issue';
+  document.getElementById('featureControls').innerHTML='<div class="loading-card">'+escapeHtml(error.message)+'</div>';
+ }
+}
+function setModeUI(mode){
+ document.getElementById('manualMode').classList.toggle('active',mode==='manual');
+ document.getElementById('automaticMode').classList.toggle('active',mode==='automatic');
+ document.getElementById('modeDescription').textContent=mode==='automatic'
+  ?'Automatic mode: AI investigates alerts and switches a feature OFF when its failure rate reaches the automatic benchmark.'
+  :'Manual mode: AI investigates and asks for approval before switching a feature OFF.';
+}
+async function setMonitorMode(mode){
+ try{
+  const response=await fetch('/api/monitor/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not change monitor mode.');
+  monitorMode=data.mode;setModeUI(monitorMode);await scanMonitor();await refreshDashboard();
+ }catch(error){document.getElementById('monitorStatus').textContent=error.message}
+}
+async function toggleFeature(flagName,enabled,control){
+ control.disabled=true;
+ try{
+  const response=await fetch('/api/features/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({flag_name:flagName,enabled})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not update feature.');
+  await refreshDashboard();await scanMonitor();
+ }catch(error){control.checked=!enabled;document.getElementById('monitorStatus').textContent=error.message;control.disabled=false}
+}
+function alertCard(alert){
+ const errors=Object.entries(alert.error_codes||{}).map(([key,count])=>escapeHtml(key)+' ('+count+')').join(', ')||'No error code reported';
+ const action=alert.automatic_action;
+ const actionText=action?(action.success?(action.changed?'Automatic protection switched this feature OFF.':'Feature was already OFF.'):'Automatic action failed: '+escapeHtml(action.error)):'';
+ return '<article class="monitor-alert-card"><div class="alert-title"><strong>'+escapeHtml(alert.feature_name)+'</strong><span class="severity">'+escapeHtml(alert.severity.toUpperCase())+'</span></div>'+
+ '<p>'+escapeHtml(alert.message)+' Success rate: '+percent(alert.success_rate)+'.</p><div class="chart-wrap">'+chartMarkup((dashboardFeatures.find(f=>f.key===alert.flag_name)||{}).trend)+'</div>'+
+ '<p>Error signals: '+errors+'</p>'+(actionText?'<p>'+actionText+'</p>':'')+
+ (alert.simulated_data?'<div class="data-note sample">Includes simulated demo data</div>':'')+'</article>';
+}
+async function scanMonitor(){
+ if(monitorBusy)return;monitorBusy=true;
+ try{
+  const response=await fetch('/api/monitor/anomalies',{cache:'no-store'}),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Monitor unavailable.');
+  monitorMode=data.mode||monitorMode;setModeUI(monitorMode);
+  document.getElementById('monitorStatus').textContent=data.message+' · checked just now';
+  document.getElementById('monitorAlerts').innerHTML=(data.alerts||[]).map(alertCard).join('');
+  if(monitorMode==='manual')renderRecommendations(data.alerts||[]);
+  else document.getElementById('recommendationList').innerHTML='<div class="empty-state">Automatic mode is active. Features crossing the automatic-disable benchmark are switched OFF without waiting for approval.</div>';
+  if(data.alerts&&data.alerts.length){
+   const latest=data.alerts.filter(a=>a.ai_report&&a.ai_report.analysis);
+   latest.forEach(a=>appendChatMessage(a.feature_name+': '+a.ai_report.analysis));
   }
-  if(data.insufficient_data.length&&data.status!=='alert'){
-   target.innerHTML+='<ul>'+data.insufficient_data.map(f=>'<li><strong>'+escapeHtml(f.feature_name)+'</strong>: '+f.events+' / '+data.thresholds.minimum_events+' minimum events</li>').join('')+'</ul>';
-  }
- }catch(err){target.textContent='Monitor unavailable: '+err.message}
+ }catch(error){document.getElementById('monitorStatus').textContent=error.message}
+ finally{monitorBusy=false}
 }
-
-let pendingApprovalId = null;
-
-async function loadFlags(){
- const target=document.getElementById('flagList');
- target.textContent='Loading Flagsmith flags…';
+function renderRecommendations(alerts){
+ const target=document.getElementById('recommendationList');
+ if(!alerts.length){target.innerHTML='<div class="empty-state">No pending recommendations. All monitored features are within the configured benchmark.</div>';return}
+ target.innerHTML=alerts.map(alert=>{
+  const feature=dashboardFeatures.find(f=>f.key===alert.flag_name)||{};
+  const report=alert.ai_report&&alert.ai_report.analysis?alert.ai_report.analysis:'AI has detected a performance issue. Review the measured failure rate and error signals below.';
+  const enabled=feature.enabled;
+  return '<article class="recommendation-card" id="recommendation-'+escapeHtml(alert.flag_name)+'"><h3>'+escapeHtml(alert.feature_name)+' needs attention</h3>'+
+   '<p>'+escapeHtml(report)+'</p><div class="recommendation-evidence"><div><span>SUCCESS RATE</span><strong>'+percent(alert.success_rate)+'</strong></div><div><span>EVENTS CHECKED</span><strong>'+alert.events+'</strong></div><div><span>FAILURES</span><strong>'+alert.failures+'</strong></div></div>'+
+   '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
+   '<p>Error signals: '+escapeHtml(Object.keys(alert.error_codes||{}).join(', ')||'No structured error codes')+'. '+(alert.simulated_data?'Some data is synthetic demo data.':'Based on collected events.')+'</p>'+
+   (enabled?'<div class="recommendation-buttons"><button class="approve-button" onclick="approveRecommendation(\''+escapeHtml(alert.flag_name)+'\')">Approve · Turn OFF</button><button class="reject-button" onclick="rejectRecommendation(\''+escapeHtml(alert.flag_name)+'\')">Reject</button></div>':'<p class="data-note">This feature is already OFF. No approval action is needed.</p>')+'</article>';
+ }).join('');
+}
+async function approveRecommendation(flagName){
+ const feature=dashboardFeatures.find(f=>f.key===flagName);
+ if(!feature||!feature.enabled)return;
  try{
-  const res=await fetch('/api/flagsmith/flags');
-  const data=await res.json();
-  if(!res.ok || !data.configured) throw new Error(data.error||'Flagsmith is not configured.');
-  if(!data.flags.length){target.textContent='No feature states were returned for this environment.';return}
-  target.innerHTML='<table><thead><tr><th>Flag</th><th>State</th><th>Action</th></tr></thead><tbody>'+
-   data.flags.map(f=>'<tr><td>'+escapeHtml(f.name)+'</td><td>'+(f.enabled?'ON':'OFF')+'</td><td>'+
-   (f.enabled && f.name==='new_checkout'?'<button onclick="requestRollback(\'new_checkout\')">Prepare rollback to v1.0</button>':'—')+
-   '</td></tr>').join('')+'</tbody></table>';
-  const checkoutFlag=data.flags.find(f=>f.name==='new_checkout');
-  const demoStatus=document.getElementById('demoStatus');
-  if(checkoutFlag&&demoStatus){
-   demoStatus.textContent=checkoutFlag.enabled
-    ?'Checkout v2.0 is currently active. Prepare and approve a rollback to v1.0 before recording the healthy baseline.'
-    :'Checkout v1.0 is active. Record 10 attempts to establish the healthy baseline, then deploy v2.0.';
-  }
- }catch(err){target.textContent='Flagsmith unavailable: '+err.message}
+  const request=await fetch('/api/rollback/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({feature_name:flagName,reason:'Approved AI recommendation after measured feature performance regression.'})});
+  const prepared=await request.json();if(!request.ok)throw new Error(prepared.error||'Could not prepare approval.');
+  const response=await fetch('/api/rollback/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approval_id:prepared.approval_id})});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'Feature could not be disabled.');
+  appendChatMessage(result.message);await refreshDashboard();await scanMonitor();
+ }catch(error){document.getElementById('monitorStatus').textContent=error.message}
 }
-
-async function requestRollback(featureName){
- const status=document.getElementById('rollbackStatus');
- const area=document.getElementById('approvalArea');
- status.textContent='Preparing rollback…';area.innerHTML='';pendingApprovalId=null;
+async function rejectRecommendation(flagName){
  try{
-  const res=await fetch('/api/rollback/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({feature_name:featureName,reason:'Demo incident: checkout failures increased after the new checkout flag was enabled.'})});
-  const data=await res.json();
-  if(!res.ok) throw new Error(data.error||'Could not prepare rollback.');
-  pendingApprovalId=data.approval_id;
-  status.textContent='Review: restore checkout v1.0. Reason: '+data.reason+' Nothing has changed yet.';
-  area.innerHTML='<button class="primary" onclick="approveRollback()">Approve rollback to v1.0</button> <button onclick="cancelRollback()">Cancel</button>';
- }catch(err){status.textContent='Rollback request failed: '+err.message}
+  const response=await fetch('/api/rollback/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({flag_name:flagName})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not reject recommendation.');
+  const card=document.getElementById('recommendation-'+flagName);
+  if(card)card.innerHTML='<h3>Recommendation rejected</h3><p>'+escapeHtml(data.message)+'</p>';
+ }catch(error){document.getElementById('monitorStatus').textContent=error.message}
 }
-
-async function approveRollback(){
- if(!pendingApprovalId)return;
- const status=document.getElementById('rollbackStatus');
- const area=document.getElementById('approvalArea');
- status.textContent='Applying approved rollback and verifying Flagsmith…';
- const id=pendingApprovalId;pendingApprovalId=null;area.innerHTML='';
+function appendChatMessage(message){
+ const target=document.getElementById('chatMessages');
+ if(!target||!message)return;
+ const p=document.createElement('p');p.className='chat-reply';p.textContent=message;
+ target.appendChild(p);
+}
+function renderChatOverview(features){
+ const target=document.getElementById('chatMessages');
+ const cards=features.map(f=>'<div class="chat-chart"><strong>'+escapeHtml(f.label)+'</strong><div class="chart-wrap">'+chartMarkup(f.trend)+'</div><span>'+percent(f.success_rate)+' success · '+f.events+' events</span></div>').join('');
+ target.innerHTML='<p class="assistant-message">Feature overview generated from the collected telemetry.</p><div class="chat-chart-grid">'+cards+'</div>';
+}
+async function analyseAll(){
+ const button=document.getElementById('analyseButton');button.disabled=true;button.textContent='Analysing…';
  try{
-  const res=await fetch('/api/rollback/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approval_id:id})});
-  const data=await res.json();
-  if(!res.ok) throw new Error(data.error||'Rollback failed.');
-  status.textContent=data.message;loadFlags();scanAnomalies();loadData();
- }catch(err){status.textContent='Rollback failed: '+err.message}
+  await refreshDashboard();
+  const response=await fetch('/api/ai/analyse',{method:'POST'}),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'AI analysis failed.');
+  renderChatOverview(dashboardFeatures);
+  appendChatMessage(data.analysis||data.message||'The AI could not produce a summary. Check the collected metrics.');
+ }catch(error){appendChatMessage(error.message)}
+ finally{button.disabled=false;button.textContent='Analyse all features ↗'}
 }
-async function deployCheckoutV2(){
- const status=document.getElementById('demoStatus');status.textContent='Publishing checkout v2.0 through Flagsmith…';
- try{const res=await fetch('/api/demo/deploy-v2',{method:'POST'});const data=await res.json();if(!res.ok)throw new Error(data.error||'Release failed.');
- status.textContent=data.message;loadFlags();scanAnomalies();
- }catch(err){status.textContent='Could not deploy v2.0: '+err.message}
+async function sendChat(event){
+ event.preventDefault();
+ const input=document.getElementById('chatInput'),message=input.value.trim();if(!message)return;
+ appendChatMessage('You: '+message);input.value='';
+ try{
+  const response=await fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'AI chat failed.');
+  appendChatMessage(data.analysis||data.message||'No response received.');
+ }catch(error){appendChatMessage(error.message)}
 }
-async function generateDemoTraffic(){
- const status=document.getElementById('demoStatus');status.textContent='Recording controlled demo traffic…';
- try{const res=await fetch('/api/demo/generate-traffic',{method:'POST'});const data=await res.json();if(!res.ok)throw new Error(data.error||'Traffic generation failed.');
- status.textContent=data.message+' '+data.failures+' failures recorded; all events are labelled simulated.';
- await loadData();await scanAnomalies();
- }catch(err){status.textContent='Could not generate traffic: '+err.message}
+async function startDashboard(){
+ await refreshDashboard();
+ await scanMonitor();
 }
-async function investigateRegression(){
- const target=document.getElementById('analysis');target.textContent='AI is reviewing version metrics, release information and error signals…';
- try{const res=await fetch('/api/ai/analyse',{method:'POST'});const data=await res.json();target.textContent=data.analysis||data.message||data.error||'No analysis returned.';
- const card=document.getElementById('recommendationCard');
- if(data.analysis&&card){card.innerHTML+='<p><strong>AI investigation:</strong></p><p>'+escapeHtml(data.analysis).replace(/\\n/g,'<br>')+'</p><button class="primary" onclick="requestRollback(\'new_checkout\')">Prepare rollback to v1.0</button>';}
- }catch(err){target.textContent='AI investigation failed: '+err.message}
-}
-function cancelRollback(){
- pendingApprovalId=null;
- document.getElementById('approvalArea').innerHTML='';
- document.getElementById('rollbackStatus').textContent='Rollback cancelled. No flag was changed.';
-}
-loadFlags();
+startDashboard();
+setInterval(async()=>{await refreshDashboard();await scanMonitor()},10000);
