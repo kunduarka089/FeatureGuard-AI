@@ -400,7 +400,7 @@ def monitor_anomalies():
                 item["enabled"] = False
 
         report = None
-        count_key = item["key"]
+        count_key = item["key"] + ":" + _monitor_mode
         if _ai_triggered_counts.get(count_key) != item["events"]:
             _ai_triggered_counts[count_key] = item["events"]
             report = analyse_events({
@@ -425,6 +425,7 @@ def monitor_anomalies():
             "error_codes": item["error_codes"],
             "simulated_data": item["simulated_data"],
             "mode": _monitor_mode,
+            "enabled": item["enabled"],
             "automatic_action": auto_action,
             "ai_report": report,
             "message": f"{item['label']} has a {item['failure_rate']:.1f}% failure rate across {item['events']} events.",
