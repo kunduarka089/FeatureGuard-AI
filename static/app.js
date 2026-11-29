@@ -33,7 +33,7 @@ function performanceCard(feature){
  const activeEvents=feature.active_events??feature.events;
  const activeFailures=feature.active_failures??feature.failures;
  return '<article class="performance-card"><div class="performance-top"><div><div class="feature-icon">'+featureIcons[feature.key]+'</div><h3>'+escapeHtml(feature.label)+'</h3><div class="feature-subtitle">'+escapeHtml(feature.description)+'</div></div>'+
- '<label class="switch" title="Toggle '+escapeHtml(feature.label)+'"><input type="checkbox" '+(feature.enabled?'checked':'')+' onchange="toggleFeature(\''+escapeHtml(feature.key)+'\',this.checked,this)" aria-label="Turn '+escapeHtml(feature.label)+' '+(feature.enabled?'off':'on')+'"><span class="switch-track"></span></label></div>'+
+ '<label class="switch '+(feature.kind!=='release'?'switch-locked':'')+'" title="'+(feature.kind!=='release'?'Demo toggle unavailable':'Toggle '+escapeHtml(feature.label))+'"><input type="checkbox" '+(feature.enabled?'checked':'')+(feature.kind!=='release'?' disabled':'')+' onchange="toggleFeature(\''+escapeHtml(feature.key)+'\',this.checked,this)" aria-label="'+(feature.kind!=='release'?'Demo feature unavailable':'Toggle '+escapeHtml(feature.label))+'"><span class="switch-track"></span></label></div>'+
  '<div class="feature-state"><i class="state-dot '+(feature.enabled?'on':'')+'"></i>'+(feature.enabled?'ENABLED':'DISABLED')+(feature.active_version?' · '+feature.active_version:'')+'</div>'+
  '<div class="rate-number">'+percent(feature.success_rate)+' <small>success</small></div>'+
  '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
