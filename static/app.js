@@ -37,8 +37,7 @@ function performanceCard(feature){
  '<div class="feature-state"><i class="state-dot '+(feature.enabled?'on':'')+'"></i>'+(feature.enabled?'ENABLED':'DISABLED')+(feature.active_version?' · '+feature.active_version:'')+'</div>'+
  '<div class="rate-number">'+percent(feature.success_rate)+' <small>success</small></div>'+
  '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
- '<div class="performance-stats"><div><span>TOTAL EVENTS</span><strong>'+feature.events+'</strong></div><div><span>ACTIVE FAILURES</span><strong>'+activeFailures+'</strong></div><div><span>ACTIVE EVENTS</span><strong>'+activeEvents+'</strong></div></div>'+
- '<div class="data-note">'+status+'</div></article>';
+ '<div class="performance-stats"><div><span>TOTAL EVENTS</span><strong>'+feature.events+'</strong></div><div><span>TOTAL FAILURES</span><strong>'+feature.failures+'</strong></div><div><span>TOTAL SUCCESSES</span><strong>'+feature.successes+'</strong></div></div></article>';
 }
 function renderPerformance(features){
  document.getElementById('performanceGrid').innerHTML=features.map(performanceCard).join('');
