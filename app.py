@@ -425,7 +425,7 @@ def monitor_anomalies():
             })
 
         baseline = None
-        if item["key"] == "new_checkout" and item["enabled"]:
+        if item["key"] == "new_checkout":
             baseline = _checkout_regression()["versions"]["v1.0"]
         alerts.append({
             "feature_name": item["label"],
