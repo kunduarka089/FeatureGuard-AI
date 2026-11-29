@@ -13,27 +13,40 @@ def client(tmp_path, monkeypatch):
         yield test_client
 
 
-def test_monitor_reports_insufficient_data(client):
+def test_monitor_reports_seeded_demo_feature(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": True},
+        {"name": "product_filters", "enabled": False},
+    ])
     response = client.get("/api/monitor/anomalies")
     assert response.status_code == 200
-    assert response.json["status"] in {"healthy", "insufficient_data"}
-    assert "alerts" in response.json
+    assert response.json["status"] == "alert"
+    alert = next(item for item in response.json["alerts"] if item["flag_name"] == "ai_recommendations")
+    assert alert["events"] == 12
+    assert alert["success_rate"] == 25.0
+    assert alert["simulated_data"] is True
 
 
-def test_monitor_detects_repeated_failures(client):
-    for index in range(3):
+def test_monitor_detects_repeated_failures_for_selected_flag(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": True},
+    ])
+    for index in range(6):
         response = client.post("/api/events", json={
-            "event_name": f"checkout_attempt_{index}",
-            "feature_name": "shopping_bag",
-            "success": index == 0,
+            "event_name": f"filter_attempt_{index}",
+            "feature_name": "product_filters",
+            "success": index < 2,
         })
         assert response.status_code == 201
 
     response = client.get("/api/monitor/anomalies")
     assert response.status_code == 200
     assert response.json["status"] == "alert"
-    assert response.json["alerts"][0]["feature_name"] == "shopping_bag"
-    assert response.json["alerts"][0]["failures"] == 2
+    alert = next(item for item in response.json["alerts"] if item["flag_name"] == "product_filters")
+    assert alert["failures"] == 4
 
 
 def test_rollback_request_requires_allowlisted_enabled_flag(client, monkeypatch):
@@ -103,7 +116,7 @@ def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeyp
 
     detected = client.get("/api/monitor/anomalies")
     assert detected.status_code == 200
-    checkout_alert = next(a for a in detected.json["alerts"] if a["feature_name"] == "checkout")
+    checkout_alert = next(a for a in detected.json["alerts"] if a["flag_name"] == "new_checkout")
     assert checkout_alert["failure_rate"] == 0.6
     assert checkout_alert["baseline"]["failure_rate"] == 0
     assert checkout_alert["simulated_data"] is True
@@ -129,3 +142,33 @@ def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeyp
     assert regression_state["current_version"] == "v1.0"
     assert regression_state["post_rollback"]["events"] == 10
     assert regression_state["post_rollback"]["failure_rate"] == 0
+
+
+def test_dashboard_returns_exactly_three_selected_flags_and_empty_last_flag(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": True},
+        {"name": "product_filters", "enabled": False},
+        {"name": "discount_banner", "enabled": True},
+        {"name": "show_demo_button", "enabled": True},
+    ])
+    response = client.get("/api/features")
+    assert response.status_code == 200
+    assert [item["key"] for item in response.json["features"]] == [
+        "new_checkout", "ai_recommendations", "product_filters"
+    ]
+    assert response.json["features"][1]["events"] == 12
+    assert response.json["features"][1]["simulated_data"] is True
+    assert response.json["features"][2]["events"] == 0
+    assert response.json["features"][2]["success_rate"] is None
+
+
+def test_monitor_mode_can_switch_between_manual_and_automatic(client):
+    manual = client.post("/api/monitor/mode", json={"mode": "manual"})
+    assert manual.status_code == 200
+    automatic = client.post("/api/monitor/mode", json={"mode": "automatic"})
+    assert automatic.status_code == 200
+    assert automatic.json["mode"] == "automatic"
+    invalid = client.post("/api/monitor/mode", json={"mode": "turbo"})
+    assert invalid.status_code == 400
+    app_module._monitor_mode = "manual"
