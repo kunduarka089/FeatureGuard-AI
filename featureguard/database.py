@@ -99,6 +99,52 @@ def seed_events_once(seed_key, events):
         db.commit()
         return True
 
+def cleanup_legacy_demo_events_once():
+    """Remove only obsolete synthetic demo batches from the previous dashboard."""
+    with connect() as db:
+        if DATABASE_URL:
+            cur = db.cursor()
+            cur.execute(
+                "INSERT INTO demo_seed_keys(seed_key) VALUES(%s) ON CONFLICT(seed_key) DO NOTHING RETURNING seed_key",
+                ("cleanup_legacy_demo_events_v1",)
+            )
+            if not cur.fetchone():
+                db.commit()
+                return 0
+            cur.execute("""
+                DELETE FROM events
+                WHERE (
+                    feature_name = 'checkout'
+                    AND metadata::jsonb ->> 'source' = 'featureguard_demo_traffic'
+                ) OR (
+                    feature_name = 'ai_recommendations'
+                    AND metadata::jsonb ->> 'sample' = 'intentionally_poor_demo_data'
+                )
+            """)
+            removed = cur.rowcount
+        else:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO demo_seed_keys(seed_key) VALUES(?)",
+                ("cleanup_legacy_demo_events_v1",)
+            )
+            if cur.rowcount == 0:
+                db.commit()
+                return 0
+            cur = db.execute("""
+                DELETE FROM events
+                WHERE (
+                    feature_name = 'checkout'
+                    AND json_extract(metadata, '$.source') = 'featureguard_demo_traffic'
+                ) OR (
+                    feature_name = 'ai_recommendations'
+                    AND json_extract(metadata, '$.sample') = 'intentionally_poor_demo_data'
+                )
+            """)
+            removed = cur.rowcount
+        db.commit()
+        return removed
+
+
 def save_event(event_name, feature_name, success, value, metadata):
     with connect() as db:
         if DATABASE_URL:
