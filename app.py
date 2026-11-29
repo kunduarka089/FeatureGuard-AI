@@ -519,8 +519,8 @@ def monitor_anomalies():
         failure_rate = monitored_failures / monitored_events
         trend = item.get("trend", [])
         recent, previous = trend[-5:], trend[-10:-5]
-        recent_rate = sum(1 for event in recent if event["success"]) / len(recent) if recent else success_rate
-        previous_rate = sum(1 for event in previous if event["success"]) / len(previous) if previous else success_rate
+        recent_rate = sum(1 for event in recent if event["success"]) / len(recent) if recent else active_success_rate
+        previous_rate = sum(1 for event in previous if event["success"]) / len(previous) if previous else active_success_rate
         sharp_drop = len(recent) == 5 and len(previous) == 5 and previous_rate - recent_rate >= 0.20
         if failure_rate < warning_rate and not sharp_drop and overall_success_rate >= auto_success_floor:
             continue
