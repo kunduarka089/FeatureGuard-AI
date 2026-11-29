@@ -17,6 +17,7 @@ def analyse_events(summary):
         "For a triggered alert, answer in at most 3 short sentences: name the failing feature, state its success rate and sample size, "
         "give the strongest observed error signal, and recommend the next step. "
         "For an overview, summarise the three flags in compact bullets and identify the strongest and weakest performers. "
+        "If user_question is supplied, answer that question in at most 2 short sentences using only the metrics. "
         "Do not output markdown tables; the dashboard renders the graphs separately.\n\n"
         f"Dashboard data: {summary}"
     )
