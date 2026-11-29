@@ -1,65 +1,50 @@
 # FeatureGuard AI
 
-Feature-flag performance monitoring and AI-assisted protection, powered by Flagsmith and xAI.
+A feature-flag performance monitor and AI-assisted recovery demo, using Flagsmith and xAI.
 
-## Dashboard layout
+## Demo experience
 
-The dashboard focuses on three selected flags:
+### Customer storefront
+- The checkout flag starts **OFF**, selecting the working v1.0 checkout.
+- Add products to the bag and choose **Continue to checkout**.
+- The site opens an order-confirmation page. Confirming shows a congratulations popup, records one successful checkout, clears the bag and returns to the storefront.
+- Turning the checkout flag **ON** selects v2.0, which deliberately fails validation. Each actual click on Continue to checkout records exactly one failed attempt and shows an error popup.
+- No background task, page refresh, dashboard refresh or generated traffic creates checkout failures.
 
-1. **Checkout** — Flagsmith flag `new_checkout`; OFF selects the known-good checkout v1.0, ON selects v2.0.
-2. **AI recommendations** — demo feature with a clearly labelled, intentionally poor synthetic dataset.
-3. **Product filters** — demo feature with no events yet, so its performance card stays empty until events arrive.
+### Dashboard
+- Feature switches and FeatureMind performance are combined into one card per flag.
+- Checkout has a large seeded v1.0 success history (1,200 events).
+- AI recommendations has 1,500 reproducible random-looking synthetic events with a healthy success rate. The flag is OFF, but its historical performance remains visible.
+- Product filters remains empty.
+- The monitor evaluates the currently active checkout version, so the 1,200 successful v1 events cannot hide failures from v2.
+- Manual mode presents an AI report and approval/rejection actions. Automatic mode disables a flag only after the configured severe benchmark is crossed.
+- AI chat is concise and includes graphical analysis; Analyse all features generates a three-feature overview.
 
-Other Flagsmith flags in the project are left untouched and are not displayed in this three-feature dashboard.
+## Persistent demo history
 
-## Main capabilities
+The 2,700 seed events are inserted exactly once using a unique database seed key and a transaction. Reopening the dashboard or redeploying the application does not create another copy. New real storefront interactions are appended to the same event table.
 
-- Top-level event count, flag count, success rate and failures.
-- Feature controls with ON/OFF switches backed by Flagsmith.
-- Separate FeatureMind performance cards with success trend charts, event counts, failures, average values and error-code summaries.
-- A live monitor that checks feature success rates while the service is awake.
-- **Manual mode:** AI investigates a feature regression and shows its report, graph and Approve/Reject actions. No change is made without approval.
-- **Automatic mode:** AI investigates alerts and disables a feature when it crosses the automatic-disable benchmark.
-- AI assistant with concise responses, individual anomaly charts and an all-feature overview when **Analyse all features** is clicked.
+**Use PostgreSQL for persistent hosting.** Set `DATABASE_URL` on Render to the internal connection URL for the Render Postgres instance. If it is missing, the app falls back to local SQLite, which is not durable across Render redeploys. The current free Render Postgres instance is scheduled to expire on **28 December 2026**; back it up or move it to a durable plan before then.
 
-## Monitoring benchmarks
+## Monitoring thresholds
 
-Defaults (configurable through Render environment variables):
-
-| Setting | Default | Meaning |
+| Setting | Default | Behaviour |
 |---|---:|---|
-| `ANOMALY_MIN_EVENTS` | 5 | Minimum event sample before a feature is assessed |
-| `ANOMALY_FAILURE_RATE` | 0.35 | Show an alert when failures reach 35% |
-| `AUTO_DISABLE_FAILURE_RATE` | 0.60 | In Automatic mode, switch a feature OFF at 60% failures |
+| `ANOMALY_MIN_EVENTS` | 5 | Minimum active-version events before evaluation |
+| `ANOMALY_FAILURE_RATE` | 35% | Trigger an AI investigation |
+| `AUTO_DISABLE_FAILURE_RATE` | 60% | Automatic mode switches the active flag OFF |
 
-The dashboard polls every 10 seconds. A server-side background check also runs every 15 seconds while the web process is awake. Free hosting can sleep when idle, so this is not a guaranteed always-on production monitor.
-
-## AI and safety
-
-- Grok receives only collected feature metrics, sample counts and error signals.
-- The AI is instructed to be concise and not to claim correlation proves causation.
-- Automatic mode is opt-in; the dashboard starts in Manual mode.
-- Only `new_checkout`, `ai_recommendations` and `product_filters` are allowlisted for control actions by default.
-- Manual approvals are one-time and expire after five minutes.
-- Feature toggles and approvals update Flagsmith server-side; management credentials are never sent to browser JavaScript.
-- The demo sample dataset is labelled synthetic. It is not real customer telemetry.
+The monitor checks every 10 seconds from the dashboard and also runs server-side while the Render process is awake. Render's free web service sleeps while idle, so this is not guaranteed always-on monitoring.
 
 ## Environment variables
 
-| Variable | Purpose |
-|---|---|
-| `XAI_API_KEY` | xAI API key |
-| `XAI_BASE_URL` | Defaults to `https://api.x.ai/v1` |
-| `XAI_MODEL` | Defaults to `grok-3-mini` |
-| `FLAGSMITH_API_TOKEN` | Secret Flagsmith Management API token |
-| `FLAGSMITH_ENVIRONMENT_KEY` | Flagsmith environment key |
-| `FLAGSMITH_API_URL` | Defaults to `https://api.flagsmith.com` |
-| `ROLLBACK_ALLOWED_FLAGS` | Defaults to the three dashboard flags |
-| `ANOMALY_MIN_EVENTS` | Defaults to `5` |
-| `ANOMALY_FAILURE_RATE` | Defaults to `0.35` |
-| `AUTO_DISABLE_FAILURE_RATE` | Defaults to `0.60` |
+- `DATABASE_URL`: Render PostgreSQL connection URL (recommended for persistent history)
+- `XAI_API_KEY`, `XAI_BASE_URL`, `XAI_MODEL`: xAI Grok connection
+- `FLAGSMITH_API_TOKEN`, `FLAGSMITH_ENVIRONMENT_KEY`, `FLAGSMITH_API_URL`: server-side Flagsmith Management API
+- `ROLLBACK_ALLOWED_FLAGS`: flags permitted for approved/automatic shutoff
+- `ANOMALY_MIN_EVENTS`, `ANOMALY_FAILURE_RATE`, `AUTO_DISABLE_FAILURE_RATE`: monitor thresholds
 
-Keep all secrets in Render's private environment settings. Do not commit them.
+Keep credentials in Render's environment settings; never commit secrets.
 
 ## Local development
 
@@ -71,13 +56,12 @@ cp .env.example .env
 python app.py
 ```
 
-Open `http://localhost:5000`. Run tests with `pytest -q`.
+Run tests with `pytest -q`.
 
-## Important limitations before real production use
+## Production caveats
 
-- Render free services may sleep while idle; the background monitor cannot run while the service is stopped.
-- The monitor uses configurable sample-count and failure-rate thresholds, not advanced statistical anomaly detection.
-- The seeded AI recommendations dataset is synthetic and intentionally poor to make the demo monitor visible.
-- Feature flags do not roll back arbitrary application source code. The checkout selector chooses between two implementations already in the demo application.
-- The MVP does not yet include user authentication, role-based permissions, CSRF protection or rate limiting. Do not expose the control dashboard to untrusted users or use it for production feature management until these are added.
-- Background monitor state and pending approval tokens are in memory and reset when the service restarts.
+- The two large seeded datasets are synthetic demo history, not real customer behaviour.
+- The v2 checkout failure is deliberately simulated for the demo.
+- Flagsmith switches a feature configuration; it does not revert source code.
+- Before real customers, add authentication, role-based permissions, CSRF protection and rate limiting to the dashboard/control APIs.
+- Render free services sleep while idle, and the existing free Postgres database has a scheduled expiry.
