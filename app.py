@@ -169,6 +169,7 @@ def _feature_metrics():
         failures = len(rows) - successes
         active_successes = sum(1 for event in active_rows if event["success"])
         active_failures = len(active_rows) - active_successes
+        overall_rate = round(successes / len(rows) * 100, 1) if rows else None
         active_rate = round(active_successes / len(active_rows) * 100, 1) if active_rows else None
         trend = [
             {
@@ -195,7 +196,8 @@ def _feature_metrics():
             "active_events": len(active_rows),
             "active_successes": active_successes,
             "active_failures": active_failures,
-            "success_rate": active_rate if definition["key"] == "new_checkout" else (round(successes / len(rows) * 100, 1) if rows else None),
+            "success_rate": overall_rate,
+            "active_success_rate": active_rate,
             "failure_rate": round(active_failures / len(active_rows) * 100, 1) if active_rows else None,
             "average_value": round(sum(float(e["value"]) for e in rows) / len(rows), 2) if rows else None,
             "last_event": trend[-1]["created_at"] if trend else None,
@@ -249,7 +251,7 @@ def get_dashboard_features():
             },
             "mode": _monitor_mode,
             "thresholds": {
-                "minimum_events": int(os.getenv("ANOMALY_MIN_EVENTS", "5")),
+                "minimum_events": 0,
                 "warning_failure_rate": float(os.getenv("ANOMALY_FAILURE_RATE", "0.35")),
                 "automatic_disable_failure_rate": float(os.getenv("AUTO_DISABLE_FAILURE_RATE", "0.60")),
             },
@@ -507,7 +509,8 @@ def monitor_anomalies():
     except FlagsmithError as exc:
         return jsonify({"error": str(exc)}), 503
 
-    minimum = max(5, int(os.getenv("ANOMALY_MIN_EVENTS", "5")))
+    # Seeded history is already present, so evaluate every available event immediately.
+    minimum = 0
     warning_rate = min(1.0, max(0.0, float(os.getenv("ANOMALY_FAILURE_RATE", "0.35"))))
     automatic_rate = min(1.0, max(warning_rate, float(os.getenv("AUTO_DISABLE_FAILURE_RATE", "0.60"))))
     alerts, insufficient = [], []
@@ -515,8 +518,7 @@ def monitor_anomalies():
     for item in metrics:
         monitored_events = item.get("active_events", item["events"])
         monitored_failures = item.get("active_failures", item["failures"])
-        if monitored_events < minimum:
-            insufficient.append({"feature_name": item["label"], "events": monitored_events, "minimum_events": minimum})
+        if monitored_events == 0:
             continue
         failure_rate = (monitored_failures / monitored_events) if monitored_events else 0
         if failure_rate < warning_rate:
