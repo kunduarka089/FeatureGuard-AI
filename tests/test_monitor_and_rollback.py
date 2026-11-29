@@ -118,7 +118,7 @@ def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeyp
     assert detected.status_code == 200
     checkout_alert = next((a for a in detected.json["alerts"] if a["flag_name"] == "new_checkout"), None)
     assert checkout_alert is not None, detected.json
-    assert checkout_alert["failure_rate"] == 0.6
+    assert checkout_alert["failure_rate"] == 60.0
     assert checkout_alert["baseline"]["failure_rate"] == 0
     assert checkout_alert["simulated_data"] is True
 
