@@ -13,19 +13,35 @@ def client(tmp_path, monkeypatch):
         yield test_client
 
 
-def test_monitor_reports_seeded_demo_feature(client, monkeypatch):
+def test_monitor_keeps_seeded_features_healthy_and_product_filters_empty(client, monkeypatch):
     monkeypatch.setattr(app_module, "list_feature_states", lambda: [
         {"name": "new_checkout", "enabled": False},
-        {"name": "ai_recommendations", "enabled": True},
+        {"name": "ai_recommendations", "enabled": False},
         {"name": "product_filters", "enabled": False},
     ])
     response = client.get("/api/monitor/anomalies")
     assert response.status_code == 200
-    assert response.json["status"] == "alert"
-    alert = next(item for item in response.json["alerts"] if item["flag_name"] == "ai_recommendations")
-    assert alert["events"] == 12
-    assert alert["success_rate"] == 25.0
-    assert alert["simulated_data"] is True
+    assert response.json["status"] == "healthy"
+    metrics = {item["key"]: item for item in response.json["features"]}
+    assert metrics["new_checkout"]["events"] == 1200
+    assert metrics["new_checkout"]["success_rate"] == 100.0
+    assert metrics["ai_recommendations"]["events"] == 1500
+    assert metrics["ai_recommendations"]["success_rate"] >= 90.0
+    assert metrics["ai_recommendations"]["enabled"] is False
+    assert metrics["product_filters"]["events"] == 0
+    assert metrics["product_filters"]["success_rate"] is None
+
+
+def test_demo_history_is_seeded_only_once(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": False},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": False},
+    ])
+    first = client.get("/api/features").json["overview"]["events_collected"]
+    second = client.get("/api/features").json["overview"]["events_collected"]
+    assert first == second == 2700
+
 
 
 def test_monitor_detects_repeated_failures_for_selected_flag(client, monkeypatch):
@@ -91,58 +107,57 @@ def test_rollback_approval_changes_flag_only_after_approval(client, monkeypatch)
     assert len(changed) == 1
 
 
-def test_versioned_checkout_demo_detects_regression_and_recovers(client, monkeypatch):
+def test_real_checkout_flow_records_only_actual_attempts(client, monkeypatch):
     state = {"enabled": False}
     monkeypatch.setattr(app_module, "list_feature_states", lambda: [
-        {"name": "new_checkout", "enabled": state["enabled"]}
+        {"name": "new_checkout", "enabled": state["enabled"]},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": False},
     ])
-    def set_flag(name, enabled):
-        state["enabled"] = enabled
-        return {"name": name, "enabled": enabled}
-    monkeypatch.setattr(app_module, "set_feature_enabled", set_flag)
+    monkeypatch.setattr(app_module, "set_feature_enabled", lambda name, enabled: (
+        state.update(enabled=enabled) or {"name": name, "enabled": enabled}
+    ))
 
-    baseline = client.post("/api/demo/generate-traffic")
-    assert baseline.status_code == 201
-    assert baseline.json["version"] == "v1.0"
-    assert baseline.json["failures"] == 0
+    dashboard = client.get("/api/features")
+    assert dashboard.status_code == 200
+    before = len([e for e in database.recent_events(10000) if e["feature_name"] == "checkout"])
 
-    release = client.post("/api/demo/deploy-v2")
-    assert release.status_code == 200
-    assert release.json["version"] == "v2.0"
+    # A checkout click with v1 selected opens confirmation; it does not record a failure.
+    attempt = client.post("/api/checkout/attempt", json={"item_count": 2})
+    assert attempt.status_code == 200
+    assert attempt.json["redirect"] == "/checkout/confirm"
+    assert len([e for e in database.recent_events(10000) if e["feature_name"] == "checkout"]) == before
 
-    regression = client.post("/api/demo/generate-traffic")
-    assert regression.status_code == 201
-    assert regression.json["failures"] == 6
+    confirmed = client.post("/api/checkout/confirm", json={"items": [{"id": "vase"}]})
+    assert confirmed.status_code == 200
+    assert confirmed.json["success"] is True
 
-    detected = client.get("/api/monitor/anomalies")
-    assert detected.status_code == 200
-    checkout_alert = next((a for a in detected.json["alerts"] if a["flag_name"] == "new_checkout"), None)
-    assert checkout_alert is not None, detected.json
-    assert checkout_alert["failure_rate"] == 60.0
-    assert checkout_alert["baseline"]["failure_rate"] == 0
-    assert checkout_alert["simulated_data"] is True
+    # Switching the flag ON activates the intentionally broken v2 experience.
+    state["enabled"] = True
+    for _ in range(6):
+        failed = client.post("/api/checkout/attempt", json={"item_count": 2})
+        assert failed.status_code == 409
+    monitor = client.get("/api/monitor/anomalies")
+    assert monitor.status_code == 200
+    checkout_alert = next(item for item in monitor.json["alerts"] if item["flag_name"] == "new_checkout")
+    assert checkout_alert["events"] == 6
+    assert checkout_alert["failure_rate"] == 100.0
 
     prepared = client.post("/api/rollback/request", json={
         "feature_name": "new_checkout",
-        "reason": "Regression confirmed in the test scenario",
+        "reason": "Repeated real checkout failures",
     })
-    assert prepared.status_code == 200
-    approved = client.post("/api/rollback/approve", json={
-        "approval_id": prepared.json["approval_id"]
-    })
+    approved = client.post("/api/rollback/approve", json={"approval_id": prepared.json["approval_id"]})
     assert approved.status_code == 200
     assert state["enabled"] is False
 
-    post_rollback = client.post("/api/demo/generate-traffic")
-    assert post_rollback.status_code == 201
-    assert post_rollback.json["version"] == "v1.0"
-    recovered = client.get("/api/monitor/anomalies")
-    assert recovered.status_code == 200
-    assert not any(a["feature_name"] == "checkout" for a in recovered.json["alerts"])
-    regression_state = recovered.json["checkout_regression"]
-    assert regression_state["current_version"] == "v1.0"
-    assert regression_state["post_rollback"]["events"] == 10
-    assert regression_state["post_rollback"]["failure_rate"] == 0
+    restored = client.post("/api/checkout/confirm", json={"items": [{"id": "vase"}]})
+    assert restored.status_code == 200
+    regression = client.get("/api/monitor/anomalies").json["checkout_regression"]
+    assert regression["current_version"] == "v1.0"
+    assert regression["versions"]["v2.0"]["events"] == 6
+    assert regression["post_rollback"]["events"] == 1
+
 
 
 def test_dashboard_returns_exactly_three_selected_flags_and_empty_last_flag(client, monkeypatch):
@@ -158,8 +173,9 @@ def test_dashboard_returns_exactly_three_selected_flags_and_empty_last_flag(clie
     assert [item["key"] for item in response.json["features"]] == [
         "new_checkout", "ai_recommendations", "product_filters"
     ]
-    assert response.json["features"][1]["events"] == 12
+    assert response.json["features"][1]["events"] == 1500
     assert response.json["features"][1]["simulated_data"] is True
+    assert response.json["features"][1]["enabled"] is False
     assert response.json["features"][2]["events"] == 0
     assert response.json["features"][2]["success_rate"] is None
 
