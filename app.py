@@ -97,7 +97,11 @@ def _allowed_rollback_flags():
 def _ensure_demo_feature_data():
     """Seed one clearly labelled synthetic feature dataset; leave product_filters empty."""
     existing = recent_events(2000)
-    if any(event["feature_name"] == "ai_recommendations" for event in existing):
+    if any(
+        event["feature_name"] == "ai_recommendations"
+        and event.get("metadata", {}).get("source") == "featureguard_demo_seed"
+        for event in existing
+    ):
         return
     # Intentionally poor sample telemetry for the demo: 3/12 successful.
     outcomes = [True, False, False, False, True, False, False, True, False, False, False, False]
