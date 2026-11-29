@@ -5,10 +5,10 @@ const shownAiReports=new Set();
 const featureIcons={new_checkout:'▣',ai_recommendations:'✦',product_filters:'⌕'};
 
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function percent(value){return value===null||value===undefined?'—':Number(value).toFixed(1)+'%'}
+function percent(value){return value===null||value===undefined?'—':Math.round(Number(value))+'%'}
 function chartMarkup(trend){
  if(!trend||!trend.length)return '<div class="chart-empty">No performance data collected yet</div>';
- const values=trend.map(item=>item.success?1:0),width=320,height=82,pad=7;
+ const raw=trend.map(item=>item.success?1:0);const values=raw.map((_,i)=>{const window=raw.slice(Math.max(0,i-4),i+1);return window.reduce((a,b)=>a+b,0)/window.length});const width=320,height=82,pad=7;
  const points=values.map((v,i)=>{
   const x=pad+(values.length===1?(width-2*pad)/2:i*(width-2*pad)/(values.length-1));
   const y=height-pad-v*(height-2*pad);
@@ -52,9 +52,9 @@ async function refreshDashboard(){
   renderPerformance(dashboardFeatures);
   monitorMode=data.mode||monitorMode;
   setModeUI(monitorMode);
-  document.getElementById('minimumEvents').textContent='No minimum';
-  document.getElementById('warningBenchmark').textContent=Math.round(data.thresholds.warning_failure_rate*100)+'%';
-  document.getElementById('autoBenchmark').textContent=Math.round(data.thresholds.automatic_disable_failure_rate*100)+'%';
+  document.getElementById('minimumEvents').textContent='5 samples';
+  document.getElementById('warningBenchmark').textContent='Sharp decrease';
+  document.getElementById('autoBenchmark').textContent='Below '+Math.round(data.thresholds.automatic_disable_success_rate*100)+'% success';
   document.getElementById('connectionStatus').textContent='Connected · live data';
  }catch(error){
   document.getElementById('connectionStatus').textContent='Connection issue';
@@ -65,8 +65,8 @@ function setModeUI(mode){
  document.getElementById('manualMode').classList.toggle('active',mode==='manual');
  document.getElementById('automaticMode').classList.toggle('active',mode==='automatic');
  document.getElementById('modeDescription').textContent=mode==='automatic'
-  ?'Automatic mode: AI investigates alerts and switches a feature OFF when its failure rate reaches the automatic benchmark.'
-  :'Manual mode: AI investigates and asks for approval before switching a feature OFF.';
+  ?'Automatic mode: after 5 samples, AI reports sharp drops and switches a feature OFF only below 50% success.'
+  :'Manual mode: after 5 samples, AI reports sharp drops and asks for approval before switching a feature OFF.';
 }
 async function setMonitorMode(mode){
  try{
@@ -90,7 +90,7 @@ function alertCard(alert){
  return '<article class="monitor-alert-card"><div class="alert-title"><strong>'+escapeHtml(alert.feature_name)+'</strong><span class="severity">'+escapeHtml(alert.severity.toUpperCase())+'</span></div>'+
  '<p>'+escapeHtml(alert.message)+' Success rate: '+percent(alert.success_rate)+'.'+(alert.baseline&&alert.baseline.events?' Known-good checkout baseline: '+Math.round((alert.baseline.successes/alert.baseline.events)*100)+'% success ('+alert.baseline.events+' events).':'')+'</p><div class="chart-wrap">'+chartMarkup((dashboardFeatures.find(f=>f.key===alert.flag_name)||{}).trend)+'</div>'+
  '<p>Error signals: '+errors+'</p>'+(actionText?'<p>'+actionText+'</p>':'')+
- (alert.simulated_data?'<div class="data-note sample">Includes simulated demo data</div>':'')+'</article>';
+ (alert.sharp_drop?'<p>Sharp decrease detected in recent samples.</p>':'')+'</article>';
 }
 async function scanMonitor(){
  if(monitorBusy)return;monitorBusy=true;
@@ -98,7 +98,7 @@ async function scanMonitor(){
   const response=await fetch('/api/monitor/anomalies',{cache:'no-store'}),data=await response.json();
   if(!response.ok)throw new Error(data.error||'Monitor unavailable.');
   monitorMode=data.mode||monitorMode;setModeUI(monitorMode);
-  document.getElementById('monitorStatus').textContent=data.message+' · checked just now';
+  document.getElementById('monitorStatus').textContent=data.message+' · minimum 5 samples · checked just now';
   document.getElementById('monitorAlerts').innerHTML=(data.alerts||[]).map(alertCard).join('');
   if(monitorMode==='manual')renderRecommendations(data.alerts||[]);
   else document.getElementById('recommendationList').innerHTML='<div class="empty-state">Automatic mode is active. Features crossing the automatic-disable benchmark are switched OFF without waiting for approval.</div>';
