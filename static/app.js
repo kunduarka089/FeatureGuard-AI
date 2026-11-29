@@ -28,33 +28,30 @@ function renderOverview(overview){
  const rate=overview.events_collected?100*(overview.total_failures/overview.events_collected):0;
  document.getElementById('failureRate').textContent=rate.toFixed(1)+'% failure rate';
 }
-function renderFeatureControls(features){
- const target=document.getElementById('featureControls');
- target.innerHTML=features.map(feature=>'<article class="feature-control-card">'+
- '<div class="feature-card-top"><div><div class="feature-icon">'+featureIcons[feature.key]+'</div><h3>'+escapeHtml(feature.label)+'</h3><p>'+escapeHtml(feature.description)+'</p></div>'+
- '<label class="switch" title="Toggle '+escapeHtml(feature.label)+'"><input type="checkbox" '+(feature.enabled?'checked':'')+' onchange="toggleFeature(\''+escapeHtml(feature.key)+'\',this.checked,this)" aria-label="Turn '+escapeHtml(feature.label)+' '+(feature.enabled?'off':'on')+'"><span class="switch-track"></span></label></div>'+
- '<div class="feature-state"><i class="state-dot '+(feature.enabled?'on':'')+'"></i>'+ (feature.enabled?'ENABLED':'DISABLED')+'</div></article>').join('');
-}
 function performanceCard(feature){
- const status=feature.data_status==='empty'?'No events yet':feature.data_status==='sample'?'Synthetic sample data · intentionally poor':'Collected event data';
+ const status=feature.data_status==='empty'?'No events collected yet':feature.data_status==='sample'?'Persistent synthetic history':'Live interaction data';
  const noteClass=feature.data_status==='empty'?'empty':feature.data_status==='sample'?'sample':'';
- return '<article class="performance-card"><div class="performance-top"><div><h3>'+escapeHtml(feature.label)+'</h3><div class="feature-subtitle">'+escapeHtml(feature.description)+'</div></div><span class="state-dot '+(feature.enabled?'on':'')+'" title="'+(feature.enabled?'Enabled':'Disabled')+'"></span></div>'+
+ const activeEvents=feature.active_events??feature.events;
+ const activeFailures=feature.active_failures??feature.failures;
+ return '<article class="performance-card"><div class="performance-top"><div><div class="feature-icon">'+featureIcons[feature.key]+'</div><h3>'+escapeHtml(feature.label)+'</h3><div class="feature-subtitle">'+escapeHtml(feature.description)+'</div></div>'+
+ '<label class="switch" title="Toggle '+escapeHtml(feature.label)+'"><input type="checkbox" '+(feature.enabled?'checked':'')+' onchange="toggleFeature(\''+escapeHtml(feature.key)+'\',this.checked,this)" aria-label="Turn '+escapeHtml(feature.label)+' '+(feature.enabled?'off':'on')+'"><span class="switch-track"></span></label></div>'+
+ '<div class="feature-state"><i class="state-dot '+(feature.enabled?'on':'')+'"></i>'+(feature.enabled?'ENABLED':'DISABLED')+(feature.active_version?' · '+feature.active_version:'')+'</div>'+
  '<div class="rate-number">'+percent(feature.success_rate)+' <small>success</small></div>'+
  '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
- '<div class="performance-stats"><div><span>EVENTS</span><strong>'+feature.events+'</strong></div><div><span>FAILURES</span><strong>'+feature.failures+'</strong></div><div><span>AVG. VALUE</span><strong>'+(feature.average_value===null?'—':feature.average_value)+'</strong></div></div>'+
- '<div class="data-note '+noteClass+'">'+status+(feature.simulated_data?' · simulated':'')+'</div>'+
+ '<div class="performance-stats"><div><span>TOTAL EVENTS</span><strong>'+feature.events+'</strong></div><div><span>ACTIVE FAILURES</span><strong>'+activeFailures+'</strong></div><div><span>ACTIVE EVENTS</span><strong>'+activeEvents+'</strong></div></div>'+
+ '<div class="data-note '+noteClass+'">'+status+(feature.simulated_data?' · includes seeded sample data':'')+'</div>'+
  (Object.keys(feature.error_codes||{}).length?'<div class="data-note">Errors: '+escapeHtml(Object.entries(feature.error_codes).map(([k,v])=>k+' ×'+v).join(', '))+'</div>':'')+'</article>';
 }
 function renderPerformance(features){
  document.getElementById('performanceGrid').innerHTML=features.map(performanceCard).join('');
 }
+
 async function refreshDashboard(){
  try{
   const response=await fetch('/api/features',{cache:'no-store'}),data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not load feature flags.');
   dashboardFeatures=data.features||[];
   renderOverview(data.overview);
-  renderFeatureControls(dashboardFeatures);
   renderPerformance(dashboardFeatures);
   monitorMode=data.mode||monitorMode;
   setModeUI(monitorMode);
@@ -64,7 +61,7 @@ async function refreshDashboard(){
   document.getElementById('connectionStatus').textContent='Connected · live data';
  }catch(error){
   document.getElementById('connectionStatus').textContent='Connection issue';
-  document.getElementById('featureControls').innerHTML='<div class="loading-card">'+escapeHtml(error.message)+'</div>';
+  document.getElementById('performanceGrid').innerHTML='<div class="loading-card">'+escapeHtml(error.message)+'</div>';
  }
 }
 function setModeUI(mode){
@@ -110,7 +107,10 @@ async function scanMonitor(){
   else document.getElementById('recommendationList').innerHTML='<div class="empty-state">Automatic mode is active. Features crossing the automatic-disable benchmark are switched OFF without waiting for approval.</div>';
   if(data.alerts&&data.alerts.length){
    const latest=data.alerts.filter(a=>a.ai_report&&a.ai_report.analysis);
-   latest.forEach(a=>appendChatMessage(a.feature_name+': '+a.ai_report.analysis));
+   latest.forEach(a=>{
+    const key=a.flag_name+':'+a.mode+':'+a.events;
+    if(!shownAiReports.has(key)){shownAiReports.add(key);appendChatAnalysis(a);}
+   });
   }
  }catch(error){document.getElementById('monitorStatus').textContent=error.message}
  finally{monitorBusy=false}
