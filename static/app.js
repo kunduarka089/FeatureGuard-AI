@@ -5,7 +5,7 @@ const shownAiReports=new Set();
 const featureIcons={new_checkout:'▣',ai_recommendations:'✦',product_filters:'⌕'};
 
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function percent(value){return value===null||value===undefined?'—':Math.round(Number(value))+'%'}
+function percent(value){return value===null||value===undefined?'—':Math.floor(Number(value))+'%'}
 function chartMarkup(trend){
  if(!trend||!trend.length)return '<div class="chart-empty">No performance data collected yet</div>';
  const raw=trend.map(item=>item.success?1:0);const values=raw.map((_,i)=>{const window=raw.slice(Math.max(0,i-4),i+1);return window.reduce((a,b)=>a+b,0)/window.length});const width=320,height=82,pad=7;
