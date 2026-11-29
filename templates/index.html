@@ -2,53 +2,68 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FeatureGuard AI</title><link rel="stylesheet" href="/static/style.css">
+  <meta name="theme-color" content="#0b1020">
+  <title>FeatureGuard AI · Control centre</title>
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header><div class="brand">◈ FeatureGuard <span>AI</span></div><div class="status"><i></i> Monitoring workspace</div></header>
-<main>
-  <section class="hero"><p class="eyebrow">AI PRODUCT INTELLIGENCE & INCIDENT RECOVERY</p>
-    <h1>Understand your users.<br><em>Protect your application.</em></h1>
-    <p class="sub">A control centre for feature performance, application events and safer feature-flag decisions.</p><p><a class="dashboard-shop-link" href="/shop">Open demo storefront ↗</a></p>
+<header class="topbar">
+  <a class="brand" href="/">◈ FeatureGuard <span>AI</span></a>
+  <nav><a href="#features">Features</a><a href="#performance">FeatureMind</a><a href="#monitor">Monitor</a><a href="#assistant">AI assistant</a></nav>
+  <div class="live-status"><i></i><span id="connectionStatus">Connecting</span></div>
+</header>
+<main class="dashboard">
+  <section class="welcome">
+    <div><p class="eyebrow">FEATURE INTELLIGENCE PLATFORM</p><h1>Application control centre</h1><p class="sub">Understand feature health, catch regressions and control releases safely.</p></div>
+    <a class="store-link" href="/shop">Open storefront ↗</a>
   </section>
-  <section class="metrics">
-    <article><small>EVENTS COLLECTED</small><strong id="eventCount">—</strong><span>Recorded in this workspace</span></article>
-    <article><small>FEATURES OBSERVED</small><strong id="featureCount">—</strong><span>Distinct feature names</span></article>
-    <article><small>SUCCESS RATE</small><strong id="successRate">—</strong><span>Across recorded events</span></article>
+
+  <section class="overview-grid" aria-label="Workspace overview">
+    <article class="metric-card"><span>EVENTS COLLECTED</span><strong id="eventCount">—</strong><small>Across monitored features</small></article>
+    <article class="metric-card"><span>FEATURE FLAGS</span><strong id="flagCount">—</strong><small><b id="flagsOn">—</b> currently ON</small></article>
+    <article class="metric-card"><span>SUCCESS RATE</span><strong id="successRate">—</strong><small>Successful feature events</small></article>
+    <article class="metric-card"><span>FAILED EVENTS</span><strong id="failureCount">—</strong><small id="failureRate">— failure rate</small></article>
   </section>
-  <section class="panel">
-    <div class="panel-head"><div><p class="eyebrow">FEATUREMIND</p><h2>Feature performance</h2></div><button onclick="loadData()">Refresh data</button></div>
-    <div id="featureTable" class="empty">No events yet. Send a test event to begin.</div>
+
+  <section class="section-block" id="features">
+    <div class="section-heading"><div><p class="eyebrow">FEATURE CONTROLS</p><h2>Features</h2><p class="section-sub">Switch a feature ON or OFF. Changes are published through Flagsmith.</p></div><button class="quiet-button" onclick="refreshDashboard()">Refresh</button></div>
+    <div id="featureControls" class="feature-control-grid"><div class="loading-card">Loading feature flags…</div></div>
   </section>
-  <section class="panel" id="demoControls">
-    <div class="panel-head"><div><p class="eyebrow">AI RECOMMENDATIONS & APPROVALS</p><h2>Checkout release controls</h2></div><span class="hint">Developer view</span></div>
-    <p class="hint">First record a healthy v1.0 baseline. Then release v2.0 and generate clearly labelled simulated traffic. These controls affect the demo environment only.</p>
-    <div class="demo-actions"><button onclick="generateDemoTraffic()">Record 10 checkout attempts</button><button class="primary" onclick="deployCheckoutV2()">Deploy checkout v2.0</button></div>
-    <p id="demoStatus" class="hint" aria-live="polite">Ready. Start by recording v1.0 baseline traffic.</p>
-    <div id="recommendationCard" class="recommendation-card">AI recommendations and approval actions will appear here when a regression is detected.</div>
+
+  <section class="section-block" id="performance">
+    <div class="section-heading"><div><p class="eyebrow">FEATUREMIND</p><h2>Feature performance</h2><p class="section-sub">Each flag has its own event history, success graph and performance summary.</p></div><span class="section-chip">LIVE TELEMETRY</span></div>
+    <div id="performanceGrid" class="performance-grid"><div class="loading-card">Collecting feature performance…</div></div>
   </section>
-  <section class="panel" id="monitorPanel">
-    <div class="panel-head"><div><p class="eyebrow">AUTOMATED MONITOR</p><h2>Feature regression monitor</h2></div><button onclick="scanAnomalies()">Scan now</button></div>
-    <p class="hint">Compares the active checkout release with recorded version metrics. It checks every 30 seconds; correlation is a signal to investigate, not proof of cause.</p>
-    <div id="anomalyResults" class="empty">Checking event data…</div>
+
+  <section class="section-block" id="monitor">
+    <div class="section-heading monitor-heading">
+      <div><p class="eyebrow">CONTINUOUS HEALTH CHECK</p><h2>Feature monitor</h2><p class="section-sub">Watches success rates and investigates features that cross the configured benchmark.</p></div>
+      <div class="mode-control"><span>MONITOR MODE</span><div class="mode-switch" role="group" aria-label="Monitor mode"><button id="manualMode" class="mode-option active" onclick="setMonitorMode('manual')">Manual</button><button id="automaticMode" class="mode-option" onclick="setMonitorMode('automatic')">Automatic</button></div></div>
+    </div>
+    <div class="benchmark-strip">
+      <div><span>MINIMUM SAMPLE</span><strong id="minimumEvents">5 events</strong></div>
+      <div><span>ALERT WHEN FAILURES REACH</span><strong id="warningBenchmark">35%</strong></div>
+      <div><span>AUTO-DISABLE AT</span><strong id="autoBenchmark">60%</strong></div>
+      <p id="modeDescription">Manual mode: AI investigates and asks for approval before switching a feature OFF.</p>
+    </div>
+    <div id="monitorStatus" class="monitor-status">Starting feature monitor…</div>
+    <div id="monitorAlerts" class="monitor-alerts"></div>
   </section>
-  <section class="panel">
-    <div class="panel-head"><div><p class="eyebrow">AI ANALYSIS</p><h2>AI incident investigation</h2></div><button class="primary" onclick="analyse()">Analyse events</button></div>
-    <pre id="analysis">AI analysis will appear here.</pre>
+
+  <section class="section-block" id="recommendations">
+    <div class="section-heading"><div><p class="eyebrow">HUMAN-IN-THE-LOOP</p><h2>AI recommendations & approvals</h2><p class="section-sub">Available in Manual mode. Review the evidence before approving a feature change.</p></div><span class="section-chip">APPROVAL REQUIRED</span></div>
+    <div id="recommendationList" class="recommendation-list"><div class="empty-state">No pending recommendations. The AI will list a feature here when it detects an anomaly.</div></div>
   </section>
-  <section class="panel" id="rollbackPanel">
-    <div class="panel-head"><div><p class="eyebrow">ROLLBACKAI</p><h2>Rollback approval</h2></div><button onclick="loadFlags()">Refresh flags</button></div>
-    <p class="hint">Approving the prepared action switches the Flagsmith checkout selector from v2.0 to the known-good v1.0 configuration. No change happens before approval.</p>
-    <div id="flagList" class="empty">Loading Flagsmith flags…</div>
-    <div id="rollbackStatus" class="hint" aria-live="polite"></div>
-    <div id="approvalArea"></div>
+
+  <section class="section-block assistant-section" id="assistant">
+    <div class="section-heading"><div><p class="eyebrow">FEATUREMIND AI</p><h2>AI assistant</h2><p class="section-sub">Short answers supported by the performance charts above.</p></div><button class="primary-button" id="analyseButton" onclick="analyseAll()">Analyse all features ↗</button></div>
+    <div class="chat-window">
+      <div class="chat-avatar">✦</div>
+      <div class="chat-content"><div class="chat-name">FeatureGuard AI <span>PERFORMANCE ASSISTANT</span></div><div id="chatMessages" class="chat-messages"><p class="assistant-message">I’m monitoring the three selected flags. Ask me about a feature, or analyse all features for a performance overview.</p></div></div>
+    </div>
+    <form class="chat-input-row" onsubmit="sendChat(event)"><input id="chatInput" type="text" maxlength="300" placeholder="Ask about feature performance…" autocomplete="off"><button class="primary-button" type="submit">Send</button></form>
   </section>
-  <section class="panel">
-    <div class="panel-head"><div><p class="eyebrow">EVENT COLLECTOR</p><h2>Manual event collector</h2></div></div>
-    <div class="event-form"><input id="eventName" value="product_added_to_bag" aria-label="Event name"><input id="featureName" value="shopping_bag" aria-label="Feature name"><select id="eventSuccess"><option value="true">Successful</option><option value="false">Failed</option></select><button onclick="sendEvent()">Send event</button></div>
-    <p id="eventMessage" class="hint">This creates a sample event in the local database.</p>
-  </section>
+  <p class="dashboard-footnote">Demo telemetry is labelled when simulated. Automatic actions only affect the three allowlisted feature flags.</p>
 </main>
-<footer>FeatureGuard AI · Hackathon MVP</footer>
 <script src="/static/app.js"></script>
 </body></html>
