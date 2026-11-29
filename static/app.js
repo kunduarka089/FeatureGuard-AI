@@ -41,7 +41,8 @@ function performanceCard(feature){
  '<div class="rate-number">'+percent(feature.success_rate)+' <small>success</small></div>'+
  '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
  '<div class="performance-stats"><div><span>EVENTS</span><strong>'+feature.events+'</strong></div><div><span>FAILURES</span><strong>'+feature.failures+'</strong></div><div><span>AVG. VALUE</span><strong>'+(feature.average_value===null?'—':feature.average_value)+'</strong></div></div>'+
- '<div class="data-note '+noteClass+'">'+status+(feature.simulated_data?' · simulated':'')+'</div></article>';
+ '<div class="data-note '+noteClass+'">'+status+(feature.simulated_data?' · simulated':'')+'</div>'+
+ (Object.keys(feature.error_codes||{}).length?'<div class="data-note">Errors: '+escapeHtml(Object.entries(feature.error_codes).map(([k,v])=>k+' ×'+v).join(', '))+'</div>':'')+'</article>';
 }
 function renderPerformance(features){
  document.getElementById('performanceGrid').innerHTML=features.map(performanceCard).join('');
@@ -151,6 +152,17 @@ function appendChatMessage(message){
  if(!target||!message)return;
  const p=document.createElement('p');p.className='chat-reply';p.textContent=message;
  target.appendChild(p);
+}
+function appendChatAnalysis(alert){
+ const target=document.getElementById('chatMessages');
+ if(!target)return;
+ const feature=dashboardFeatures.find(item=>item.key===alert.flag_name)||{};
+ const card=document.createElement('article');card.className='chat-chart';
+ card.innerHTML='<strong>'+escapeHtml(alert.feature_name)+' · AI investigation</strong>'+
+  '<div class="chat-reply">'+escapeHtml(alert.ai_report.analysis)+'</div>'+
+  '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
+  '<span>'+percent(alert.success_rate)+' success · '+alert.events+' events · '+alert.failures+' failures</span>';
+ target.appendChild(card);
 }
 function renderChatOverview(features){
  const target=document.getElementById('chatMessages');
