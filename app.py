@@ -39,6 +39,7 @@ def _checkout_regression():
         event for event in events
         if event.get("feature_name") == "checkout"
         and event.get("metadata", {}).get("feature_version")
+        and event.get("metadata", {}).get("source") in {"featureguard_demo_seed", "real_storefront_interaction"}
     ]
     versions = {}
     for version in ("v1.0", "v2.0"):
@@ -150,6 +151,12 @@ def _feature_metrics():
         if state is None:
             continue
         rows = [event for event in events if event["feature_name"] == definition["event_key"]]
+        if definition["key"] == "new_checkout":
+            rows = [
+                event for event in rows
+                if event.get("metadata", {}).get("feature_version")
+                and event.get("metadata", {}).get("source") in {"featureguard_demo_seed", "real_storefront_interaction"}
+            ]
         active_rows = rows
         active_version = None
         if definition["key"] == "new_checkout":
@@ -226,19 +233,19 @@ def get_dashboard_features():
     try:
         _ensure_demo_feature_data()
         metrics = _feature_metrics()
-        events = recent_events(10000)
-        app_events = [event for event in events if event["feature_name"] in {f["event_key"] for f in DASHBOARD_FEATURES}]
-        successes = sum(1 for event in app_events if event["success"])
+        total_events = sum(item["events"] for item in metrics)
+        total_successes = sum(item["successes"] for item in metrics)
+        total_failures = sum(item["failures"] for item in metrics)
         flags_on = sum(1 for item in metrics if item["enabled"])
         return jsonify({
             "features": metrics,
             "overview": {
-                "events_collected": len(app_events),
+                "events_collected": total_events,
                 "flags": len(metrics),
                 "flags_on": flags_on,
-                "success_rate": round(successes / len(app_events) * 100, 1) if app_events else None,
-                "total_successes": successes,
-                "total_failures": len(app_events) - successes,
+                "success_rate": round(total_successes / total_events * 100, 1) if total_events else None,
+                "total_successes": total_successes,
+                "total_failures": total_failures,
             },
             "mode": _monitor_mode,
             "thresholds": {
