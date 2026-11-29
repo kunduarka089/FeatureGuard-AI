@@ -1,4 +1,3 @@
-import os, tempfile
 import pytest
 from app import app
 from featureguard import database
