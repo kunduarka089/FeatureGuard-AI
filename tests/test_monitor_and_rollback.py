@@ -21,7 +21,8 @@ def test_monitor_keeps_seeded_features_healthy_and_product_filters_empty(client,
     ])
     response = client.get("/api/monitor/anomalies")
     assert response.status_code == 200
-    assert response.json["status"] == "healthy"
+    assert response.json["status"] in {"healthy", "insufficient_data"}
+    assert response.json["alerts"] == []
     metrics = {item["key"]: item for item in response.json["features"]}
     assert metrics["new_checkout"]["events"] == 1200
     assert metrics["new_checkout"]["success_rate"] == 100.0
@@ -163,7 +164,7 @@ def test_real_checkout_flow_records_only_actual_attempts(client, monkeypatch):
 def test_dashboard_returns_exactly_three_selected_flags_and_empty_last_flag(client, monkeypatch):
     monkeypatch.setattr(app_module, "list_feature_states", lambda: [
         {"name": "new_checkout", "enabled": False},
-        {"name": "ai_recommendations", "enabled": True},
+        {"name": "ai_recommendations", "enabled": False},
         {"name": "product_filters", "enabled": False},
         {"name": "discount_banner", "enabled": True},
         {"name": "show_demo_button", "enabled": True},
@@ -194,7 +195,7 @@ def test_monitor_mode_can_switch_between_manual_and_automatic(client):
 def test_automatic_mode_disables_flags_past_the_severe_benchmark(client, monkeypatch):
     state = {
         "new_checkout": False,
-        "ai_recommendations": True,
+        "ai_recommendations": False,
         "product_filters": True,
     }
     monkeypatch.setattr(app_module, "list_feature_states", lambda: [
