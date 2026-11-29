@@ -26,6 +26,7 @@ DASHBOARD_FEATURES = [
 ]
 _monitor_mode = "manual"
 _ai_triggered_counts = {}
+_ai_reports = {}
 
 
 def _checkout_regression():
@@ -423,6 +424,9 @@ def monitor_anomalies():
                     "minimum_events": minimum,
                 },
             })
+            _ai_reports[count_key] = report
+        else:
+            report = _ai_reports.get(count_key)
 
         baseline = None
         if item["key"] == "new_checkout":
