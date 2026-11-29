@@ -59,7 +59,7 @@ def _checkout_regression():
         current_version = checkout[0].get("metadata", {}).get("feature_version", "v1.0") if checkout else "v1.0"
     rollback_events = [
         event for event in events
-        if event.get("event_name") == "rollback_approved"
+        if event.get("event_name") == "feature_disabled_with_approval"
         and event.get("metadata", {}).get("restored_checkout_version") == "v1.0"
     ]
     latest_rollback_id = rollback_events[0]["id"] if rollback_events else None
