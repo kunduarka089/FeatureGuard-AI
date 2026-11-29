@@ -276,3 +276,36 @@ def test_demo_only_flags_cannot_be_enabled(client, monkeypatch):
     for flag in ("ai_recommendations", "product_filters"):
         response = client.post("/api/features/toggle", json={"flag_name": flag, "enabled": True})
         assert response.status_code == 403
+
+
+def test_automatic_checkout_uses_dashboard_success_rate_for_shutoff(client, monkeypatch):
+    state = {"enabled": True}
+    monkeypatch.setattr(app_module, "list_feature_states", lambda: [
+        {"name": "new_checkout", "enabled": state["enabled"]},
+        {"name": "ai_recommendations", "enabled": False},
+        {"name": "product_filters", "enabled": False},
+    ])
+    def set_flag(name, enabled):
+        state["enabled"] = enabled
+        return {"name": name, "enabled": enabled}
+    monkeypatch.setattr(app_module, "set_feature_enabled", set_flag)
+    app_module._monitor_mode = "automatic"
+    client.get("/api/features")  # Seeds the 9-event, 88.9% checkout baseline.
+
+    for _ in range(5):
+        assert client.post("/api/checkout/attempt", json={}).status_code == 409
+    first = client.get("/api/monitor/anomalies").json
+    checkout = next(item for item in first["alerts"] if item["flag_name"] == "new_checkout")
+    assert checkout["active_success_rate"] == 0.0
+    assert checkout["success_rate"] > 50.0
+    assert state["enabled"] is True
+    assert checkout["automatic_action"] is None
+
+    for _ in range(4):
+        assert client.post("/api/checkout/attempt", json={}).status_code == 409
+    second = client.get("/api/monitor/anomalies").json
+    checkout = next(item for item in second["alerts"] if item["flag_name"] == "new_checkout")
+    assert checkout["success_rate"] < 50.0
+    assert checkout["automatic_action"]["changed"] is True
+    assert state["enabled"] is False
+    app_module._monitor_mode = "manual"
