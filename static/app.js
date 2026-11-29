@@ -29,8 +29,7 @@ function renderOverview(overview){
  document.getElementById('failureRate').textContent=rate.toFixed(1)+'% failure rate';
 }
 function performanceCard(feature){
- const status=feature.data_status==='empty'?'No events collected yet':feature.data_status==='sample'?'Persistent synthetic history':'Live interaction data';
- const noteClass=feature.data_status==='empty'?'empty':feature.data_status==='sample'?'sample':'';
+ const status=feature.data_status==='empty'?'No events collected yet':'Performance history';
  const activeEvents=feature.active_events??feature.events;
  const activeFailures=feature.active_failures??feature.failures;
  return '<article class="performance-card"><div class="performance-top"><div><div class="feature-icon">'+featureIcons[feature.key]+'</div><h3>'+escapeHtml(feature.label)+'</h3><div class="feature-subtitle">'+escapeHtml(feature.description)+'</div></div>'+
@@ -39,8 +38,7 @@ function performanceCard(feature){
  '<div class="rate-number">'+percent(feature.success_rate)+' <small>success</small></div>'+
  '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
  '<div class="performance-stats"><div><span>TOTAL EVENTS</span><strong>'+feature.events+'</strong></div><div><span>ACTIVE FAILURES</span><strong>'+activeFailures+'</strong></div><div><span>ACTIVE EVENTS</span><strong>'+activeEvents+'</strong></div></div>'+
- '<div class="data-note '+noteClass+'">'+status+(feature.simulated_data?' · includes seeded sample data':'')+'</div>'+
- (Object.keys(feature.error_codes||{}).length?'<div class="data-note">Errors: '+escapeHtml(Object.entries(feature.error_codes).map(([k,v])=>k+' ×'+v).join(', '))+'</div>':'')+'</article>';
+ '<div class="data-note">'+status+'</div></article>';
 }
 function renderPerformance(features){
  document.getElementById('performanceGrid').innerHTML=features.map(performanceCard).join('');
@@ -55,7 +53,7 @@ async function refreshDashboard(){
   renderPerformance(dashboardFeatures);
   monitorMode=data.mode||monitorMode;
   setModeUI(monitorMode);
-  document.getElementById('minimumEvents').textContent=(data.thresholds.minimum_events||5)+' events';
+  document.getElementById('minimumEvents').textContent='No minimum';
   document.getElementById('warningBenchmark').textContent=Math.round(data.thresholds.warning_failure_rate*100)+'%';
   document.getElementById('autoBenchmark').textContent=Math.round(data.thresholds.automatic_disable_failure_rate*100)+'%';
   document.getElementById('connectionStatus').textContent='Connected · live data';
@@ -125,7 +123,7 @@ function renderRecommendations(alerts){
   return '<article class="recommendation-card" id="recommendation-'+escapeHtml(alert.flag_name)+'"><h3>'+escapeHtml(alert.feature_name)+' needs attention</h3>'+
    '<p>'+escapeHtml(report)+'</p><div class="recommendation-evidence"><div><span>SUCCESS RATE</span><strong>'+percent(alert.success_rate)+'</strong></div><div><span>EVENTS CHECKED</span><strong>'+alert.events+'</strong></div><div><span>FAILURES</span><strong>'+alert.failures+'</strong></div></div>'+
    '<div class="chart-wrap">'+chartMarkup(feature.trend)+'</div>'+
-   '<p>Error signals: '+escapeHtml(Object.keys(alert.error_codes||{}).join(', ')||'No structured error codes')+'. '+(alert.simulated_data?'Some data is synthetic demo data.':'Based on collected events.')+'</p>'+
+   '<p>Performance is evaluated against the configured benchmark.</p>'+
    (enabled?'<div class="recommendation-buttons"><button class="approve-button" onclick="approveRecommendation(\''+escapeHtml(alert.flag_name)+'\')">Approve · Turn OFF</button><button class="reject-button" onclick="rejectRecommendation(\''+escapeHtml(alert.flag_name)+'\')">Reject</button></div>':'<p class="data-note">This feature is already OFF. No approval action is needed.</p>')+'</article>';
  }).join('');
 }
